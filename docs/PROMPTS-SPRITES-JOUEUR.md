@@ -1,8 +1,8 @@
 # PROMPTS — Sprites du joueur animés (lot 1 des manques §6)
 
-> Document d'attente : les prompts sont PRÊTS, mais **les détails du
-> personnage doivent être CHOISIS par l'utilisateur** (§2) avant de
-> lancer la production. Rien ne doit être généré sans ce choix.
+> ✅ CHOIX VALIDÉS PAR L'UTILISATEUR le 2026-12-08 : **A B B A A A**
+> (profil A, silhouette B, vêtements B, accessoire A, cheveux A, teinte A).
+> Production lancée — voir §3.1 pour le prompt de base figé.
 > Mis à jour : 2026-12-08.
 
 ## 1. Contraintes techniques (vérifiées dans le code)
@@ -30,36 +30,36 @@ géant portés dans le jeu). Propositions — cocher/choisir une option par
 ligne, ou décrire autrement :
 
 ### 2.1 Profil
-- [ ] A — **Jacques jeune grimpeur** (~15 ans, débrouillard, recommandé)
+- [X] A — **Jacques jeune grimpeur** (~15 ans, débrouillard, recommandé) ✅ CHOISI
 - [ ] B — Grimpeur expérimenté (barbe, corpulence atlétique)
 - [ ] C — Personnage androgyne/espiègle (style Hollow Knight sans visage)
 
 ### 2.2 Silhouette / proportions
 - [ ] A — Tête corpulente ratio 1:2, membres fins (lisible en 28 px,
       style Ori/Hollow Knight — recommandé)
-- [ ] B — Ratio réaliste 1:5, petit et nerveux (style Celeste REJETÉ
-      en pixel mais proportion OK en peinture)
+- [X] B — Ratio réaliste 1:5, petit et nerveux (style Celeste REJETÉ
+      en pixel mais proportion OK en peinture) ✅ CHOISI
 
 ### 2.3 Vêtements (palette aube : verts profonds + liseré chaud)
 - [ ] A — Salopette d'alpiniste bleu-vert, t-shirt ocre, baudrier +
       mousquetons, petite besace (recommandé : « alpiniste »)
-- [ ] B — Cape courte vert mousse + hood, pants sombres, ceinture de cordes
+- [X] B — Cape courte vert mousse + hood, pants sombres, ceinture de cordes ✅ CHOISI
 - [ ] C — Tenue légère : débardeur, joggers, chaussons d'escalade,
       magnésium aux mains
 
 ### 2.4 Accessoire signature (animé en second — l'écharpe)
-- [ ] A — **Écharpe rouge-orangée** au vent (fort move de lisibilité,
-      recommandée : contraste chaud sur fonds froids)
+- [X] A — **Écharpe rouge-orangée** au vent (fort move de lisibilité,
+      recommandée : contraste chaud sur fonds froids) ✅ CHOISI
 - [ ] B — Sac à magnésie rebondi + corde enroulée sur le dos
 - [ ] C — Casque d'escalade + headband
 
 ### 2.5 Cheveux / tête
-- [ ] A — Cheveux châtains en bataille
+- [X] A — Cheveux châtains en bataille ✅ CHOISI
 - [ ] B — Casque + mèche
 - [ ] C — Capuche (visage dans l'ombre, yeux lumineux — style HK)
 
 ### 2.6 Peau / teintes
-- [ ] A — Teint clair, cheveux châtains (classique)
+- [X] A — Teint clair, cheveux châtains (classique) ✅ CHOISI
 - [ ] B — Teint mat (peau métissée), noir/blue-black
 - [ ] C — Autre (préciser)
 
@@ -71,9 +71,14 @@ la production (ou demander à l'agent de le faire).
 ### 3.1 Prompt de BASE (portrait de référence — à valider d'abord)
 Générer 4-6 variantes, choisir LA référence, figer la graine.
 
+Prompt de base FIGÉ (choix A/B/B/A/A/A du 2026-12-08) :
+
 ```
-2D game character reference sheet, [PROFIL §2.1], [SILHOUETTE §2.2],
-wearing [VÊTEMENTS §2.3], [ACCESSOIRE §2.4], [CHEVEUX §2.5], [TEINT §2.6],
+2D game character reference sheet, young Jacques, 15-year-old boy climber,
+slight and wiry build, realistic 1:5 head-to-body ratio, small and nimble,
+wearing a short moss-green cape with hood, dark trousers, coiled climbing
+rope at the belt, flowing red-orange scarf in the wind, messy chestnut
+brown hair, fair skin,
 strict side view facing right, neutral standing pose, full body,
 hand-painted illustration, clean dark outline, soft top-right rim light,
 muted dawn palette (deep greens, warm amber highlights), readable
