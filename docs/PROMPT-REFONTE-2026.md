@@ -1,5 +1,10 @@
 # PROMPT — ESCALADE (Godot 4) : refonte graphisme 2026 + accès complet au jeu
 
+> ⚠️ MIS À JOUR LE 2026-12-08 : le lot 1 (accès complet) est TERMINÉ.
+> Lire d'abord `docs/FEUILLE-DE-ROUTE-2026.md` (état + file des lots), puis
+> le journal §10 ci-dessous. Les sections §2 et §7 décrivent l'état AVANT
+> le lot 1 (elles sont obsolètes sur ce point : menu existe, projet sous git).
+
 > Copier ce prompt entier dans la session du prochain agent.
 > Contexte : l'utilisateur ( francophone) veut un vrai jeu 2D moderne et beau.
 > Un agent précédent a fait une refonte « silhouette d'aube » (rendu procédural).
@@ -203,3 +208,30 @@ rendu attendu :
 4. Ensuite seulement : détails, decals, animation d'environnement, puis
    mécaniques/juice si l'utilisateur le demande.
 À chaque étape : captures + présentation à l'utilisateur AVANT de continuer.
+
+## 10. Journal de progression (mis à jour par les agents)
+
+### 2026-12-08 — LOT 1 TERMINÉ (commit ace0b45) + docs mises à jour
+Fait depuis le prompt initial :
+- `git init` (branch `main`, `.gitignore` : `.godot/`, `captures/`, `nul`).
+- MENU COMPLET : `scripts/menu.gd` (états menu/selection/equipement/
+  parametres + overlay HISTOIRE porté de `../escalade/js/monde.js`),
+  `scripts/ui_toile_selection.gd`, `scripts/ui_panneau_touches.gd`,
+  `scripts/ui_polices.gd` (Cinzel+Inter OFL embarquées),
+  `scripts/ui_apercu_skin.gd`. Option « tout déverrouiller »
+  (`Sauvegarde.options.tout_deverrouille`). `main.gd` réécrit
+  (états de session menu/jeu/pause/bilan, `--ecran=` pour les captures).
+- DEMANDE UTILISATEUR TRAITÉE : arbre de sélection = HARICOT GÉANT
+  (tiges tressées épaisses, grandes feuilles, fleurs roses, haricots dorés
+  aux sommets) inspiré des captures `v10_haricot_dormant/eveille.png`.
+- DEMANDE UTILISATEUR TRAITÉE : verrouillage par BROUILLARD
+  (`scripts/ui_brouillard.gd`, bouffées dérivantes) au lieu du cadenas 🔒.
+- BUG « il faut fermer le jeu pour lancer un autre niveau » : fix
+  `Entrees.purger()` appelé dans `_lancer_niveau`/`_retour_menu` +
+  bouton « ≡ Menu (Échap) » dans le HUD (`hud.gd` signal `menu_demande`).
+  À reconfirmer en jeu réel par l'utilisateur.
+- Docs : `docs/FEUILLE-DE-ROUTE-2026.md` créé (file des lots 2 + manques
+  1-5 validés « go » par l'utilisateur).
+
+Prochain lot : §4 (montagne parallaxe à partir des tuiles, thème aube en
+vitrine), puis manques §6 dans l'ordre 1→5. Captures avant/après obligatoires.
