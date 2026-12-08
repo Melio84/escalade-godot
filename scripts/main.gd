@@ -76,6 +76,7 @@ func _ready() -> void:
 	_hud = HudScript.new()
 	_hud.name = "HUD"
 	add_child(_hud)
+	_hud.menu_demande.connect(_ouvrir_pause)
 
 	_creer_pause()
 	_creer_bilan()
@@ -138,6 +139,12 @@ func _sur_haricots(pris: int, total: int) -> void:
 func _sur_chrono(temps: float) -> void:
 	_hud.maj_chrono(temps)
 
+# bouton « Menu » du HUD : ouvre la pause (d'où « Menu principal »)
+func _ouvrir_pause() -> void:
+	if _niveau != null and _niveau.etat == "jeu":
+		_niveau.etat = "pause"
+	_sur_pause()
+
 func _sur_pause() -> void:
 	etat_session = "pause" if _niveau.etat == "pause" else "jeu"
 	cl_pause.visible = etat_session == "pause"
@@ -150,6 +157,7 @@ func _sur_fin(stats: Dictionary) -> void:
 
 # lance un niveau depuis le menu (signal niveau_demande)
 func _lancer_niveau(id: String) -> void:
+	Entrees.purger()   # plus d'appuis périmés du menu (sinon pause immédiate)
 	etat_session = "jeu"
 	if menu != null:
 		menu.visible = false
@@ -165,6 +173,7 @@ func _lancer_niveau(id: String) -> void:
 
 # retour au menu principal (depuis la pause ou le bilan)
 func _retour_menu() -> void:
+	Entrees.purger()
 	etat_session = "menu"
 	cl_pause.visible = false
 	cl_bilan.visible = false

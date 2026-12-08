@@ -1,35 +1,41 @@
 extends Control
-# Peinture de l'écran de SÉLECTION : liane de haricot géant (courbes de
-# Bézier), feuilles, racines au sol et Château du Nuage au sommet.
-# Les nœuds (bouttons) sont posés PAR-DESSUS par menu.gd ; les positions
-# viennent de data/niveaux.json ("arbre", même DA que l'ARBRE du web).
+# Peinture de l'écran de SÉLECTION : le HARICOT GÉANT du conte — tiges
+# tressées épaisses (courbes de Bézier), grandes feuilles, fleurs roses
+# et haricots dorés aux sommets de branche. Inspiration : les plans de
+# haricot du jeu (dormant → éveillé : tige torsadée, fleurs).
+# Les nœuds (boutons) sont posés PAR-DESSUS par menu.gd ; positions de
+# data/niveaux.json ("arbre"). Le brouillard des niveaux verrouillés
+# est dessiné PAR-DESSUS tout (ui_brouillard.gd).
 #
 # Règles d'uniformité DA 2026 : lumière HAUTE-DROITE → liseré chaud sur
-# le bord droit des lianes ; valeurs sombres pour le premier plan ;
-# palette dérivée du thème aube (vert + liseré #e8a05a).
+# le bord droit/haut des tiges ; valeurs sombres pour le premier plan ;
+# palette dérivée du thème aube (verts + liseré #e8a05a).
 
 const Polices := preload("res://scripts/ui_polices.gd")
 
 const POS_CHATEAU := Vector2(480.0, 44.0)
 
+const COL_OMBRE := Color(0.05, 0.09, 0.06, 0.95)      # cœur des tiges
+const COL_TIGE := Color("#3d5c3a")                    # teinte verte du thème
+const COL_TIGE_CLAIR := Color("#527a4a")              # brin éclairé
+const COL_LISERE := Color("#e8a05a", 0.4)             # lumière chaude haut-droite
+const COL_FLEUR := Color("#f2a8c8")                   # fleurs du haricot éveillé
+const COL_FLEUR_CLAIR := Color("#ffe4ef")
+const COL_HARICOT := Color("#ffd75e")                 # haricots dorés (rewards)
+
 var arbre: Array = []
 var positions := {}        # id -> Vector2 (centre du nœud)
+var types := {}            # id -> type ("sommet" → haricot doré suspendu)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _draw() -> void:
-	var col_ombre := Color(0.05, 0.08, 0.06, 0.95)     # cœur de la liane
-	var col_liane := Color("#3d5c3a")                  # teinte verte du thème
-	var col_liseré := Color("#e8a05a", 0.4)            # lumière chaude haut-droite
-	var col_feuille := Color("#4a7a48")
-	var col_feuille_claire := Color("#7ca86a")
-
 	# ---- 1. racine au sol : bas de l'écran → premier nœud (L'Éveil) ----
 	var premier: Vector2 = positions.get("eveil", Vector2(415, 400))
-	_tracer_liane(Vector2(470.0, 560.0), premier, col_ombre, col_liane, col_liseré, col_feuille, 7.0, 0.0)
+	_tracer_tige(Vector2(468.0, 560.0), premier, 11.0, 0.0, true)
 
-	# ---- 2. lianes parent → enfant (l'arbregrimpe vers le haut) ----
+	# ---- 2. tiges parent → enfant (l'arbre grimpe vers le haut) ----
 	for n in arbre:
 		var parent = n.get("parent", null)
 		if parent == null:
@@ -38,48 +44,125 @@ func _draw() -> void:
 		var p1: Vector2 = positions.get(String(n.get("id", "")), Vector2.ZERO)
 		if p0 == Vector2.ZERO or p1 == Vector2.ZERO:
 			continue
-		var ep := 5.0 if String(n.get("type", "")) == "tronc" else 3.5
-		_tracer_liane(p0, p1, col_ombre, col_liane, col_liseré, col_feuille, ep, hash(String(parent)) * 0.001)
+		var ep := 8.0 if String(n.get("type", "")) == "tronc" else 5.5
+		_tracer_tige(p0, p1, ep, Utl.hachoir(String(parent).hash()) * 6.28, false)
 
 	# ---- 3. pointe du tronc : dernier nœud → château ----
 	var dernier := Vector2(560.0, 90.0)   # « X — L'Averse », pointe du tronc
 	if positions.has("averse"):
 		dernier = positions["averse"]
-	_tracer_liane(dernier, POS_CHATEAU + Vector2(0, 26), col_ombre, col_liane,
-		col_liseré, col_feuille, 6.0, 3.7)
+	_tracer_tige(dernier, POS_CHATEAU + Vector2(0, 24), 7.0, 3.7, false)
 
-	# ---- 4. le Château du Nuage (couronne de la liane) ----
+	# ---- 4. fleurs + haricots dorés près des nœuds ----
+	for n in arbre:
+		var id := String(n.get("id", ""))
+		var p: Vector2 = positions.get(id, Vector2.ZERO)
+		if p == Vector2.ZERO:
+			continue
+		var ph := Utl.hachoir(id.hash()) * 6.28
+		_dessiner_fleurs(p + Vector2(cos(ph) * 24.0, sin(ph) * 20.0 - 12.0), ph)
+		if String(types.get(id, "")) == "sommet":
+			_dessiner_haricot(p + Vector2(14.0, 26.0), ph)
+
+	# ---- 5. le Château du Nuage (couronne du haricot géant) ----
 	_dessiner_chateau(POS_CHATEAU)
 
-# liane = courbe de Bézier cubique échantillonnée + feuilles alternées.
-# phase décale le motif des feuilles (varité organique entre lianes).
-func _tracer_liane(p0: Vector2, p1: Vector2, col_ombre: Color, col_liane: Color,
-		col_liseré: Color, col_feuille: Color, ep: float, phase: float) -> void:
+# ============================================================
+# Tige de haricot : DOUBLE BRIN TRESSÉ autour d'une Bézier.
+# Deux sinusoïdes en opposition tournent autour du chemin → tresse ;
+# ombre portée, teinte, brin éclairé et liseré chaud (lumière HD).
+# ============================================================
+
+func _tracer_tige(p0: Vector2, p1: Vector2, ep: float, phase: float,
+		racine: bool) -> void:
 	var dy := p1.y - p0.y
 	var dx := p1.x - p0.x
-	# points de contrôle : S vertical (la liane grimpe) + légère ondulation
-	var c1 := p0 + Vector2(dx * 0.1 + sin(phase * 7.0) * 14.0, dy * 0.55)
-	var c2 := p1 - Vector2(dx * 0.1 - sin(phase * 5.0 + 2.0) * 14.0, dy * 0.45)
-	var pts := _bezier(p0, c1, c2, p1, 26)
-	# ombre portee (épaisse), teinte, puis liseré chaud décalé vers la lumière
-	draw_polyline(pts, col_ombre, ep + 2.5, true)
-	draw_polyline(pts, col_liane, ep, true)
+	var c1 := p0 + Vector2(dx * 0.1 + sin(phase) * 16.0, dy * 0.55)
+	var c2 := p1 - Vector2(dx * 0.1 - sin(phase + 2.0) * 16.0, dy * 0.45)
+	var n := 40
+	var pts := _bezier(p0, c1, c2, p1, n)
+
+	# normals (perpendiculaires à la tangente)
+	var nrm := PackedVector2Array()
+	for i in range(pts.size()):
+		var a: Vector2 = pts[maxi(0, i - 1)]
+		var b: Vector2 = pts[mini(pts.size() - 1, i + 1)]
+		var t := (b - a).normalized()
+		nrm.append(Vector2(-t.y, t.x))
+
+	# torsades : ~1 nœud de tresse tous les 26 px
+	var longueur := p0.distance_to(p1) + 20.0
+	var freq := TAU * longueur / 26.0
+	var brin_a := PackedVector2Array()
+	var brin_b := PackedVector2Array()
+	for i in range(pts.size()):
+		var t := float(i) / float(n)
+		var off := sin(t * freq + phase) * ep * 0.5
+		brin_a.append(pts[i] + nrm[i] * off)
+		brin_b.append(pts[i] - nrm[i] * off)
+
+	# ombre portée (épaisse, sombre)
+	draw_polyline(brin_a, COL_OMBRE, ep * 0.95, true)
+	draw_polyline(brin_b, COL_OMBRE, ep * 0.95, true)
+	# remplissage : un brin clair (côté lumière), un brin sombre
+	draw_polyline(brin_a, COL_TIGE_CLAIR, ep * 0.6, true)
+	draw_polyline(brin_b, COL_TIGE.darkened(0.12), ep * 0.6, true)
+	# liseré chaud haut-droite sur le brin éclairé
 	var rim := PackedVector2Array()
-	for p in pts:
-		rim.append(p + Vector2(1.4, -1.4))
-	draw_polyline(rim, col_liseré, maxf(1.2, ep * 0.35), true)
-	# feuilles : paires alternées le long de la courbe
-	var i := 3
+	for p in brin_a:
+		rim.append(p + Vector2(1.3, -1.3))
+	draw_polyline(rim, COL_LISERE, maxf(1.2, ep * 0.22), true)
+
+	# grandes feuilles le long de la tige (paires alternées)
+	var i := 4
 	var k := 0
-	while i < pts.size() - 3:
-		var cote := 1.0 if (i + int(phase * 10.0)) % 2 == 0 else -1.0
-		var base: Vector2 = pts[i]
-		var pointe: Vector2 = base + Vector2(9.0 * cote, -5.0)
-		draw_circle(base + Vector2(4.5 * cote, -2.5), ep * 0.85,
-			col_feuille if k % 2 == 0 else col_feuille.darkened(0.2))
-		draw_circle(pointe, ep * 0.5, col_feuille.lightened(0.15))
-		i += 5
+	while i < pts.size() - 4:
+		var cote := 1.0 if (i + int(phase * 3.0)) % 2 == 0 else -1.0
+		var angle := nrm[i].angle() + (0.5 if cote > 0 else -0.5)
+		var taille := ep * (1.7 + 0.5 * Utl.hachoir(float(i) + phase))
+		_dessiner_feuille(pts[i] + nrm[i] * cote * ep * 0.8, angle, taille,
+			k % 2 == 0)
+		i += 6 if not racine else 4
 		k += 1
+
+# feuille : ellipse transformée (2 tons + pointe), jamais un rond plat
+func _dessiner_feuille(pos: Vector2, angle: float, taille: float,
+	clair: bool) -> void:
+	var col := COL_TIGE_CLAIR if clair else COL_TIGE
+	col = col.lightened(0.08) if clair else col.darkened(0.05)
+	# ombre douce sous la feuille (épaisseur sur la tige)
+	draw_set_transform(pos + Vector2(1.5, 2.0), angle, Vector2(taille, taille * 0.42))
+	draw_circle(Vector2.ZERO, 1.0, COL_OMBRE)
+	# limbe
+	draw_set_transform(pos, angle, Vector2(taille, taille * 0.42))
+	draw_circle(Vector2.ZERO, 1.0, col)
+	# nervure claire côté lumière
+	draw_set_transform(pos, angle, Vector2(taille * 0.8, taille * 0.1))
+	draw_circle(Vector2(0.0, -0.2), 1.0, col.lightened(0.28))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+# bouquet de 3 fleurs roses/blanches (le haricot éveillé en fleur)
+func _dessiner_fleurs(pos: Vector2, phase: float) -> void:
+	for k in range(3):
+		var a := phase + k * 2.1
+		var p := pos + Vector2(cos(a) * 7.0, sin(a) * 5.0)
+		var r := 3.2 + Utl.hachoir(a) * 1.6
+		draw_circle(p + Vector2(1.0, 1.4), r, COL_OMBRE)          # ombre
+		draw_circle(p, r, COL_FLEUR if k % 2 == 0 else COL_FLEUR_CLAIR)
+		draw_circle(p + Vector2(0.8, -0.8), r * 0.4, Color("#fff6fa"))  # cœur
+
+# haricot doré suspendu (récompense au bout de branche)
+func _dessiner_haricot(pos: Vector2, phase: float) -> void:
+	# filament vers la tige
+	draw_line(pos + Vector2(0.0, -8.0), pos, Color("#527a4a"), 1.5)
+	# fève : ellipse dorée + reflet (lumière haute-droite)
+	draw_set_transform(pos + Vector2(1.5, 2.0), 0.5, Vector2(7.0, 9.5))
+	draw_circle(Vector2.ZERO, 1.0, COL_OMBRE)
+	draw_set_transform(pos, 0.5, Vector2(7.0, 9.5))
+	draw_circle(Vector2.ZERO, 1.0, COL_HARICOT)
+	draw_set_transform(pos, 0.5, Vector2(2.6, 3.4))
+	draw_circle(Vector2(-0.3, -0.5), 1.0, Color("#fff2c0"))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 static func _bezier(p0: Vector2, c1: Vector2, c2: Vector2, p1: Vector2,
 		n: int) -> PackedVector2Array:

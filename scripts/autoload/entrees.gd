@@ -118,6 +118,14 @@ func relacher_tout() -> void:
 	for k in _enfonce.keys():
 		_enfonce[k] = false
 
+# purge complète (menus ↔ jeu) : évite qu'un appui « périmé »
+# (ex. Échap pressé pour revenir au menu) ne re-pause le niveau suivant
+# dès son lancement — bug de non-chargement d'un autre niveau.
+func purger() -> void:
+	relacher_tout()
+	_appuis.clear()
+	debug_appuis.clear()
+
 # libellés lisibles des touches (UI réattribution)
 static func libelle_touche(touche: int) -> String:
 	match touche:

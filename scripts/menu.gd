@@ -14,6 +14,7 @@ const Polices := preload("res://scripts/ui_polices.gd")
 const ToileScript := preload("res://scripts/ui_toile_selection.gd")
 const ApercuScript := preload("res://scripts/ui_apercu_skin.gd")
 const PanneauTouchesScript := preload("res://scripts/ui_panneau_touches.gd")
+const BrouillardScript := preload("res://scripts/ui_brouillard.gd")
 const SKINS_ORDRE := ["alpiniste", "dore"]
 
 # pages d'histoire (portage de HISTOIRE de js/monde.js) — jouées avant
@@ -43,6 +44,7 @@ var _noeuds := {}           # id -> Button (sélection)
 var _ordre := []            # ids triés par y croissant (navigation clavier)
 var _cible := "eveil"       # nœud visé (souris ou clavier)
 var _toile: Control
+var _brouillard: Control
 var _bande_titre: Label
 var _bande_info: Label
 var _bande_mentor: Label
@@ -221,8 +223,10 @@ func _construire_ecran_selection() -> void:
 	_toile.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_toile.arbre = Donnees.arbre
 	for n in Donnees.arbre:
-		_toile.positions[String(n["id"])] = Vector2(
+		var _pid := String(n["id"])
+		_toile.positions[_pid] = Vector2(
 			float(n["pos"]["x"]), float(n["pos"]["y"]))
+		_toile.types[_pid] = String(n.get("type", "prologue"))
 	e.add_child(_toile)
 
 	# boutons-retour
@@ -242,6 +246,11 @@ func _construire_ecran_selection() -> void:
 		b.mouse_entered.connect(_sur_survol.bind(id))
 		e.add_child(b)
 		_noeuds[id] = b
+
+	# brouillard des niveaux verrouillés — AU-DESSUS des boutons
+	_brouillard = BrouillardScript.new()
+	_brouillard.set_anchors_preset(Control.PRESET_FULL_RECT)
+	e.add_child(_brouillard)
 
 	# ordre clavier : du haut de l'écran vers le bas (y croissant)
 	var paires := []
@@ -311,9 +320,11 @@ func _rafraichir_selection() -> void:
 		var indice := String(niv.get("nom", "?")).split("—")[0].strip_edges()
 
 		if not ouvert:
-			b.text = "🔒"
-			b.remove_theme_font_override("font")   # police système (fallback emoji)
-			b.add_theme_font_size_override("font_size", 14)
+			# pas de cadenas 🔒 : l'indice grisé + le brouillard dessus
+			b.text = indice
+			b.add_theme_font_override("font", Polices.titre())
+			b.add_theme_font_size_override("font_size", 13)
+			b.add_theme_color_override("font_color", Color(1, 1, 1, 0.35))
 			_style_noeud(b, Color(0.06, 0.05, 0.10, 0.8), Color(1, 1, 1, 0.22), 2)
 		else:
 			b.text = indice
@@ -326,6 +337,21 @@ func _rafraichir_selection() -> void:
 				_style_noeud(b, Color(0.06, 0.05, 0.10, 0.8), col_type, 2)
 				b.add_theme_color_override("font_color", col_type.lightened(0.2))
 		b.scale = Vector2.ONE
+
+	# brouillard : chaque nœud verrouillé + le tronçon de liane qui y mène
+	var _varrouillees := []
+	for n in Donnees.arbre:
+		var id := String(n["id"])
+		if Donnees.niveau_deverrouille(id):
+			continue
+		_varrouillees.append({"pos": _toile.positions[id], "rayon": 46.0})
+		var parent = n.get("parent", null)
+		if parent != null and _toile.positions.has(String(parent)):
+			var p0: Vector2 = _toile.positions[String(parent)]
+			var p1: Vector2 = _toile.positions[id]
+			for t in [0.35, 0.6, 0.85]:
+				_varrouillees.append({"pos": p0.lerp(p1, t), "rayon": 34.0})
+	_brouillard.definir_brouillard(_varrouillees)
 
 	# cible par défaut : le prochain nœud à grimper
 	if not _noeuds.has(_cible) or not Donnees.niveau_deverrouille(_cible):
@@ -397,7 +423,7 @@ func _maj_bande() -> void:
 	if not ouvert:
 		_bande_info.text = ""
 		if n.get("porte", false):
-			_bande_info.text = "🔒 Porte verrouillée — la clé se gagne au « X — L'Averse »"
+			_bande_info.text = "Porte verrouillée — la clé se gagne au « X — L'Averse »"
 		else:
 			var parent := Donnees.noeud_arbre(String(n.get("parent", "")))
 			var nom_parent := String(Donnees.niveau_par_id(

@@ -2,6 +2,8 @@ extends CanvasLayer
 # HUD discret (contrat : l'UI ne masque jamais le joueur ni les dangers) :
 # nom du niveau + indice en haut à gauche, haricots + chrono en haut à droite.
 
+signal menu_demande()
+
 var lab_niveau: Label
 var lab_indice: Label
 var lab_haricots: Label
@@ -42,8 +44,26 @@ func construire(nom: String, indice: String) -> void:
 
 	lab_chrono = _etiquette("00:00.0", 13, Color(1, 1, 1, 0.8))
 	lab_chrono.custom_minimum_size = Vector2(70, 0)
-	lab_chrono.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	droite.add_child(lab_chrono)
+	lab_chrono.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+	# bouton « Menu » discret sous le chrono : accès direct pause →
+	# « Menu principal » (rechange de niveau sans fermer le jeu)
+	var b_menu := Button.new()
+	b_menu.text = "≡ Menu  (Échap)"
+	b_menu.focus_mode = Control.FOCUS_NONE
+	b_menu.position = Vector2(Donnees.vw - 132.0, 40.0)
+	b_menu.add_theme_font_size_override("font_size", 11)
+	b_menu.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	b_menu.add_theme_color_override("font_hover_color", Color("#ffd75e"))
+	var bs := StyleBoxFlat.new()
+	bs.bg_color = Color(0.04, 0.03, 0.09, 0.45)
+	bs.set_corner_radius_all(6)
+	b_menu.add_theme_stylebox_override("normal", bs)
+	b_menu.add_theme_stylebox_override("hover", bs)
+	b_menu.add_theme_stylebox_override("pressed", bs)
+	b_menu.pressed.connect(func() -> void: menu_demande.emit())
+	racine.add_child(b_menu)
 
 func _etiquette(txt: String, taille: int, col: Color) -> Label:
 	var l := Label.new()
