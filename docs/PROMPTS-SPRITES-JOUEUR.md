@@ -150,8 +150,24 @@ copier dans `tools/` si durable) :
 - API : `GET /history/<id>` pour le statut, `GET /view?filename=...&type=output`
   pour télécharger. Le serveur tourne dans « ComfyUI Desktop » (le backend
   n'écoute que quand l'app est lancée et le serveur démarré).
-- 4 variantes de référence générées : `captures/jacques_refs/ref_A..D`
-  (seeds 42001, 202, 303, 404).
+
+### État de la production (2026-12-08, suite)
+- ✅ **RÉFÉRENCE OFFICIELLE FIGÉE** : `jacques_test_00001_.png`
+  (= `captures/jacques_refs/ref_A_seed42001.png`, seed 42001, copie aussi dans
+  `ComfyUI-Shared/input/jacques_ref.png`). Les variantes B/C/D ont été
+  supprimées sur demande utilisateur.
+- ⚠️ LEÇON img2img (tentatives de l'agent, toutes supprimées) :
+  - denoise 0.35-0.55 → l'identité est tenue MAIS la pose ne change pas
+    (le modèle reste debout comme la référence).
+  - denoise 0.80-0.85 → la pose change VRAIMENT (jump/run lisibles) mais
+    l'identité dérive (cheveux plus clairs, vêtements modifiés, style
+    croquis). 0.70 = compromis insuffisant des deux côtés.
+  - CONCLUSION : l'img2img naïf (VAEEncode + KSampler denoise) n'est pas
+    concluant pour des sprites multi-poses cohérents.
+- ⏸️ **L'UTILISATEUR prend la main sur le setup img2img** (son propre
+  générateur + prompts de pose) — attendre son retour avant de régénérer.
+  Le fichier d'entrée à utiliser : `ComfyUI-Shared/input/jacques_ref.png`.
+- Les poses attendues restent : idle, run ×4-6, jump, fall, dash, hurt, land.
 
 ## 4. Vérification avant intégration
 1. Silhouette lisible en 28×44 px (zoom 100 % sur fond du jeu réel).
