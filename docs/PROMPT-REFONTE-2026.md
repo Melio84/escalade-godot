@@ -235,3 +235,27 @@ Fait depuis le prompt initial :
 
 Prochain lot : §4 (montagne parallaxe à partir des tuiles, thème aube en
 vitrine), puis manques §6 dans l'ordre 1→5. Captures avant/après obligatoires.
+
+### 2026-12-08 — LOT 2 TERMINÉ (montagnes parallaxe peintes, thème aube)
+Fait :
+- Debug du « bug sprites invisibles » : FAUX DIAGNOSTIC du lot précédent —
+  les Sprite2D de relief rendaient très bien (prouvé par tests d'isolation :
+  ColorRect dans `cl_arriere`, petit carré vert avec la texture relief dans
+  `cl_ciel`). Vraie cause : les crêtes des textures générées étaient à
+  49-90 % de la hauteur d'écran, donc 100 % MASQUÉES par le mur de falaise
+  opaque (`falaise.gd`, z -5, bord sup ≈ 38-42 %).
+- Fix : régénération des 3 textures (`relief_loin/milieu/proche.png`,
+  2400×540) avec crêtes hautes — loin 9-28 %, milieu 21-36 %, proche
+  34-43 %. Méthode : sommets = cloches gaussiennes aléatoires + dentelure
+  ridée + creux solaire x≈0.80 ; matière `tuile_roche_falaise` en strates ;
+  wash atmosphérique 0.72/0.38/0.24 ; liseré chaud `#eea860` sur flancs
+  droits (lumière haute-droite) ; alpha lissé 1.5 px.
+- `scripts/fond.gd` : code de debug retiré ; bandes de brume repositionnées
+  sur les jonctions des crêtes (0.27 / 0.40 / 0.52 de VH).
+- `tools/generer_relief_aube.py` : générateur archivé dans le repo (Pillow),
+  avec la contrainte métier documentée en tête (les crêtes doivent monter
+  au-dessus du mur ≈ 38-42 %).
+- Régression validée : thème procédural « vent » (`r2_regression_vent.png`),
+  aucun ERROR. Capture finale : `captures/r2_reliefs.png`.
+
+Prochain lot : manques §6 dans l'ordre 1→5 (sprites joueur animés en tête).

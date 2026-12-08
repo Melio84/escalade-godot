@@ -1,7 +1,7 @@
 # FEUILLE DE ROUTE 2026 — ESCALADE (Godot)
 
 > Document de suivi pour les prochains agents. Mis à jour à chaque jalon.
-> Dernière mise à jour : 2026-12-08 (fin du lot 1 — menu/sélection/brouillard).
+> Dernière mise à jour : 2026-12-08 (fin du lot 2 — montagnes parallaxe peintes).
 > Contraintes permanentes : voir `docs/PROMPT-REFONTE-2026.md` §1 et §8
 > (rendu 2026 AAA 2D, hors-ligne, français, pixel art CELESTE REJETÉ,
 > grain photographic REJETÉ, ne pas toucher `../escalade/`, ne pas
@@ -22,16 +22,24 @@
 
 ## File des lots (ordre validé par l'utilisateur)
 
-### Lot 2 — MONTAGNE EN PARALLAXE À PARTIR DES TUILES/ASSETS  ← EN COURS
-- Remplacer les crêtes procédurales `_crete()` de `scripts/fond.gd` par une
-  pile de couches (Parallax2D recommandé) : ciel peint (`aube_ciel.png` bon)
-  → reliefs lointains → reliefs moyens → premier plan (branche ComfyUI
-  `aube_premier_plan_branche_00001.png`) + brume existante conservée.
-- Bases de matière : `assets/textures/tuile_roche_falaise.png`,
-  `tuile_roche_massif.png`. Thème aube en vitrine d'abord.
-- Uniformité stricte : lumière unique haute-droite, valeurs séparées par
-  profondeur, pas de grain photographic, pas de segments visibles.
-- Captures avant/après OBLIGATOIRES + présentation avant de continuer.
+### Lot 2 — MONTAGNE EN PARALLAXE PEINTES (thème aube)  ← TERMINÉ 2026-12-08
+- `scripts/fond.gd` : `_construire_images` charge `relief_loin/milieu/proche.png`
+  (2400×540) via `_ajouter_relief` (Sprite2D plein format, parallaxe écran
+  0.12/0.26/0.46, y verrouillé) ; repli `_crete()` procédural si fichier absent.
+- Textures générées par `tools/generer_relief_aube.py` (Pillow) : sommets en
+  cloches gaussiennes + dentelure ridée + creux solaire x≈0.80 + matière
+  `tuile_roche_falaise` en strates + wash atmosphérique + liseré chaud
+  `#eea860` flanc droit. Crêtes : loin 9-28 %, milieu 21-36 %, proche 34-43 %.
+- ⚠️ LEÇON DEBUG (bug « sprites invisibles ») : les reliefs rendaient TRÈS
+  BIEN mais étaient 100 % masqués par le mur de falaise opaque (z -5, bord
+  sup ≈ 38-42 % de l'écran) car les crêtes des anciennes textures étaient à
+  49-90 % de la hauteur. Toute nouvelle couche de fond DOIT monter au-dessus
+  de cette ligne. Captures : `captures/r2_reliefs.png` (après) vs
+  `r2_avant_eveil.png` (avant).
+- Bandes de brume (`NoeudBrume`) repositionnées sur les jonctions : 0.27 /
+  0.40 / 0.52 de VH. Régression thème procédural (« vent ») validée.
+- Pour un autre thème : copier/adapter `tools/generer_relief_aube.py`
+  (changer palettes + paramètres de crête) — voir manque 5 ci-dessous.
 
 ### Manques §6 du brief — à traiter dans cet ordre (validé « go manques 1-5 »)
 1. **Sprites joueur animés** — idle, run, jump, fall, dash, hurt, land.
@@ -69,3 +77,7 @@
 - 2026-12-07→08 : lot 1 (menu, sélection, équipement, paramètres, histoire,
   tout-déverrouiller) + fix changement de niveau (purge entrées + bouton HUD)
   + haricot géant (ui_toile_selection) + brouillard (ui_brouillard).
+- 2026-12-08 : lot 2 — debug « reliefs invisibles » (diagnostic : masqués par
+  le mur, pas un problème de rendu) + régénération des 3 textures de relief
+  avec crêtes hautes + repositionnement brumes + archive du générateur
+  (`tools/generer_relief_aube.py`). Captures r2_reliefs / r2_regression_vent.

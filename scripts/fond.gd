@@ -309,49 +309,47 @@ func _construire_images(images: Dictionary) -> bool:
 	var c_pres := Utl.hc(String(theme.get("pres", "#6a3a52")))
 	var c_prof := Utl.hc(String(theme.get("prof", "#160a18")))
 
+	# LOT 2 — reliefs PEINTS générés hors-ligne à partir de la tuile roche
+	# (tuile_roche_falaise) : lumière unique haute-droite, séparation de
+	# valeurs par profondeur, bords peints (pas de triangles procéduraux).
+	# Repli transparent sur les crêtes procédurales si les fichiers manquent.
+	var tex_r_loin := _charger_couche("res://assets/fonds/aube/relief_loin.png")
+	var tex_r_mil := _charger_couche("res://assets/fonds/aube/relief_milieu.png")
+	var tex_r_pro := _charger_couche("res://assets/fonds/aube/relief_proche.png")
+
 	# crête lointaine — noyée dans la brume dorée de l'horizon
-	var cr1 := _crete(0.12, vh * 0.58, 95.0, 3.1, 110.0,
-		Utl.melanger(c_ciel1, c_loin, 0.45), Utl.melanger(c_ciel2, c_loin, 0.50))
-	cr1.modulate = Color(1, 1, 1, 0.55)
-	cl_arriere.add_child(cr1)
-	couches_image.append({"noeud": cr1, "facteur": 0.12,
-		"base": Vector2.ZERO, "y_fixe": true})
+	_ajouter_relief(cl_arriere, tex_r_loin, 0.12, vh * 0.58, 95.0, 3.1, 110.0,
+		Utl.melanger(c_ciel1, c_loin, 0.45), Utl.melanger(c_ciel2, c_loin, 0.50), 0.55)
 	var br1 := NoeudBrume.new()
 	br1.tex = _tex_bande
 	br1.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.55), 0.13)
-	br1.y_base = vh * 0.56
-	br1.hauteur = vh * 0.16
+	# REFONTE DA : bandes repositionnées sur les jonctions des crêtes
+	# peintes (loin 9-28 %, milieu 21-36 %, proche 34-44 % de l'écran)
+	br1.y_base = vh * 0.27
+	br1.hauteur = vh * 0.14
 	br1.vitesse = 0.045
 	cl_arriere.add_child(br1)
 
 	# crête moyenne — teinte prune, encore voilée
-	var cr2 := _crete(0.26, vh * 0.72, 68.0, 7.7, 84.0,
-		Utl.melanger(c_loin, c_ciel1, 0.20), Utl.melanger(c_loin, c_ciel2, 0.30))
-	cr2.modulate = Color(1, 1, 1, 0.78)
-	cl_arriere.add_child(cr2)
-	couches_image.append({"noeud": cr2, "facteur": 0.26,
-		"base": Vector2.ZERO, "y_fixe": true})
+	_ajouter_relief(cl_arriere, tex_r_mil, 0.26, vh * 0.72, 68.0, 7.7, 84.0,
+		Utl.melanger(c_loin, c_ciel1, 0.20), Utl.melanger(c_loin, c_ciel2, 0.30), 0.78)
 	var br2 := NoeudBrume.new()
 	br2.tex = _tex_bande
 	br2.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.35), 0.16)
-	br2.y_base = vh * 0.70
-	br2.hauteur = vh * 0.20
+	br2.y_base = vh * 0.40
+	br2.hauteur = vh * 0.16
 	br2.amp = 4.0
 	br2.vitesse = 0.06
 	cl_arriere.add_child(br2)
 
 	# crête proche — silhouette sombre, ancrée sous le plan de jeu
-	var cr3 := _crete(0.46, vh * 0.90, 46.0, 11.3, 64.0,
-		Utl.melanger(c_pres, c_prof, 0.45), Utl.melanger(c_prof, c_ciel0, 0.25))
-	cr3.modulate = Color(1, 1, 1, 0.92)
-	cl_arriere.add_child(cr3)
-	couches_image.append({"noeud": cr3, "facteur": 0.46,
-		"base": Vector2.ZERO, "y_fixe": true})
+	_ajouter_relief(cl_arriere, tex_r_pro, 0.46, vh * 0.90, 46.0, 11.3, 64.0,
+		Utl.melanger(c_pres, c_prof, 0.45), Utl.melanger(c_prof, c_ciel0, 0.25), 0.92)
 	var br3 := NoeudBrume.new()
 	br3.tex = _tex_bande
 	br3.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.25), 0.14)
-	br3.y_base = vh * 0.82
-	br3.hauteur = vh * 0.22
+	br3.y_base = vh * 0.52
+	br3.hauteur = vh * 0.18
 	br3.amp = 5.0
 	br3.vitesse = 0.075
 	cl_arriere.add_child(br3)
@@ -496,6 +494,26 @@ func _crete(facteur: float, y_base: float, amp: float, graine: float,
 	poly.vertex_colors = cols
 	noeud.add_child(poly)
 	return noeud
+
+# Ajoute une couche de relief en parallaxe écran : texture peinte si
+# disponible (2400×540 = largeur max de parallaxe pour w=4000), sinon
+# repli sur la crête procédurale _crete() (anciens thèmes sans peinture).
+func _ajouter_relief(cl: CanvasLayer, tex: Texture2D, facteur: float,
+		y_base: float, amp: float, graine: float, pas_x: float,
+		col_h: Color, col_b: Color, alpha: float) -> void:
+	if tex != null:
+		var s := Sprite2D.new()
+		s.texture = tex
+		s.centered = false
+		cl.add_child(s)
+		couches_image.append({"noeud": s, "facteur": facteur,
+			"base": Vector2.ZERO, "y_fixe": true})
+		return
+	var cr := _crete(facteur, y_base, amp, graine, pas_x, col_h, col_b)
+	cr.modulate = Color(1, 1, 1, alpha)
+	cl.add_child(cr)
+	couches_image.append({"noeud": cr, "facteur": facteur,
+		"base": Vector2.ZERO, "y_fixe": true})
 
 func _construire_reliefs() -> void:
 	var loin := Utl.hc(theme.get("loin", "#4a2a4a"))
