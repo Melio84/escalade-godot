@@ -122,6 +122,37 @@ multiple characters, extra limbs, deformed hands, blurry
   ALIGNÉE (sinon flicker en jeu).
 - Cellule suggérée : 96×96 (joueur ~67 px de haut → lisible à l'écran).
 
+## 3 bis. PIPELINE COMFYUI VALIDÉ (testé 2026-12-08, port API 8188)
+
+Workflow exact qui FONCTIONNE (validé sur Jacques, capture
+`captures/jacques_refs/ref_A_seed42001.png`) — à réutiliser tel quel
+via l'API `POST /prompt` (driver : `comfy_jacques.py` dans le scratchpad,
+copier dans `tools/` si durable) :
+
+| Nœud | Réglages |
+|---|---|
+| UNETLoader | `chatrlabs_qwen_image21_step90000_bf16.safetensors`, dtype `default` |
+| CLIPLoader | `qwen3vl_8b_int8_convrot.safetensors`, type `qwen_image`, device `default` |
+| ModelSamplingAuraFlow | shift **3.0**, sampling `flow` |
+| CLIPTextEncode ×2 | prompt / négatif classiques (§3.1, §3.3) |
+| EmptySD3LatentImage | 1024×1024, lot 1 |
+| KSampler | seed fixée, **30 steps, cfg 2.6, dpmpp_2m, simple, denoise 1.0** |
+| VAELoader | `qwen_image_2.1_vae_bf16.safetensors` |
+| VAEDecode → SaveImage | préfixe de sortie |
+
+⚠️ LEÇONS (ne pas re-découvrir) :
+- `qwen_image_2.1_int8_convrot` + `qwen3.5_9b_..._pe_t2i` + `EmptySD3LatentImage`
+  → BRUIT PUR (le modèle `QwenImage21` attend 64 canaux latents + nœud
+  `TextEncodeQwenImage21`, pipeline différent ; le graphe de l'utilisateur
+  avec chatrlabs+qwen3vl_8b+EmptySD3 est CEUI QUI MARCHE pour le T2I).
+- Le temps de génération ≈ 1-2 min/image (RTX 5080, 1024², 30 steps).
+- Poser la graine à `fixed` par référence puis réutiliser pour l'img2img.
+- API : `GET /history/<id>` pour le statut, `GET /view?filename=...&type=output`
+  pour télécharger. Le serveur tourne dans « ComfyUI Desktop » (le backend
+  n'écoute que quand l'app est lancée et le serveur démarré).
+- 4 variantes de référence générées : `captures/jacques_refs/ref_A..D`
+  (seeds 42001, 202, 303, 404).
+
 ## 4. Vérification avant intégration
 1. Silhouette lisible en 28×44 px (zoom 100 % sur fond du jeu réel).
 2. Hauteur constante d'une frame à l'autre (pas de flicker).
