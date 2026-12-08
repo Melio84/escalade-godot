@@ -259,3 +259,32 @@ Fait :
   aucun ERROR. Capture finale : `captures/r2_reliefs.png`.
 
 Prochain lot : manques §6 dans l'ordre 1→5 (sprites joueur animés en tête).
+### 2026-12-08 — LOT « HARICOT PEINT » TERMINÉ (écran de sélection)
+Demande utilisateur : l'arbre `_draw()` procédural ressemblait à un « plan de
+haricot » ; refonte propre/professionnelle inspirée de 2 images de référence
+de haricots géants illustrés.
+Fait :
+- Recherches 2D AAA appliquées : Hollow Knight = séparation des plans par
+  VALEURS (pas couleur) ; Dead Cells = hiérarchie de lisibilité + fonds
+  calmes ; Ori = couches peintes + lumière PEINTE (pas de normal maps
+  « plasticky »). Transposées à l'UI de sélection.
+- Nouvelle méthode (validée par le projet, pattern du lot 2) : texture PNG
+  peinte hors-jeu via Pillow plutôt que tracé procédural →
+  `tools/generer_haricot_selection.py` (seed 7, suréchantillonnage ×4 +
+  LANCZOS, canvas 1920×1080 = ×2 le repère 960×540) →
+  `assets/ui/haricot_selection.png` (fond transparent).
+- Contenu : tronc torsadé segmenté (ombrage cylindrique en bandes : ombre
+  gauche → corps → lumière droite → liseré chaud #e8a05a, coutures de
+  torsade), branches ouest/est suivant les positions réelles des nœuds
+  (`data/niveaux.json`), feuilles pointues + nervures, vrilles spirales,
+  fleurs roses 5 pétales, gousses pendantes, haricots dorés à halo discret,
+  motte de terre, nuages blancs opaques, château ×1.3 sur nuage.
+- LEÇON : rubans hélicoïdaux sur la tige = effet « ruban adhésif » →
+  remplacés par bandes d'ombrage + coutures.
+- `scripts/ui_toile_selection.gd` : mode texture si le PNG existe (sinon
+  repli procédural intact) ; étiquette « LE CHÂTEAU DU NUAGE » décalée à
+  (c.x+52, c.y+14). PosChateau (480, 44) aligné entre générateur et script.
+- Capture validée : `captures/r8b_selection_haricot.png` (brouillard sur les
+  niveaux verrouillés = comportement normal).
+
+Prochain lot : manques §6 dans l'ordre 1→5 (sprites joueur animés en tête).

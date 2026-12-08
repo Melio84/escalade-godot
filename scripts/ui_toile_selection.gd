@@ -1,11 +1,21 @@
 extends Control
-# Peinture de l'écran de SÉLECTION : le HARICOT GÉANT du conte — tiges
-# tressées épaisses (courbes de Bézier), grandes feuilles, fleurs roses
-# et haricots dorés aux sommets de branche. Inspiration : les plans de
-# haricot du jeu (dormant → éveillé : tige torsadée, fleurs).
+# Peinture de l'écran de SÉLECTION : le HARICOT GÉANT du conte.
+#
+# DEUX modes :
+# 1. TEXTURE PEINTE (préférentielle) — assets/ui/haricot_selection.png,
+#    générée par tools/generer_haricot_selection.py (Pillow, ×2 le repère
+#    logique, contour net, ombrage cylindrique, torsades, feuilles, fleurs,
+#    gousses, motte de terre, nuages, château). Rendu propre/professionnel
+#    inspiré des plans de haricot de référence fournis par l'utilisateur.
+#    Re-générer après chaque modification du générateur :
+#        python tools/generer_haricot_selection.py
+# 2. REPLI PROCÉDURAL — tiges de Bézier + feuilles ellipses (ancien rendu,
+#    utilisé uniquement si la texture est absente).
+#
 # Les nœuds (boutons) sont posés PAR-DESSUS par menu.gd ; positions de
-# data/niveaux.json ("arbre"). Le brouillard des niveaux verrouillés
-# est dessiné PAR-DESSUS tout (ui_brouillard.gd).
+# data/niveaux.json ("arbre" — la texture est générée à partir des MÊMES
+# positions). Le brouillard des niveaux verrouillés est dessiné PAR-DESSUS
+# tout (ui_brouillard.gd).
 #
 # Règles d'uniformité DA 2026 : lumière HAUTE-DROITE → liseré chaud sur
 # le bord droit/haut des tiges ; valeurs sombres pour le premier plan ;
@@ -14,6 +24,7 @@ extends Control
 const Polices := preload("res://scripts/ui_polices.gd")
 
 const POS_CHATEAU := Vector2(480.0, 44.0)
+const CHEMIN_TEXTURE := "res://assets/ui/haricot_selection.png"
 
 const COL_OMBRE := Color(0.05, 0.09, 0.06, 0.95)      # cœur des tiges
 const COL_TIGE := Color("#3d5c3a")                    # teinte verte du thème
@@ -26,11 +37,20 @@ const COL_HARICOT := Color("#ffd75e")                 # haricots dorés (rewards
 var arbre: Array = []
 var positions := {}        # id -> Vector2 (centre du nœud)
 var types := {}            # id -> type ("sommet" → haricot doré suspendu)
+var _texture: Texture2D = null   # haricot peint (generer_haricot_selection.py)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if ResourceLoader.exists(CHEMIN_TEXTURE):
+		_texture = load(CHEMIN_TEXTURE)
 
 func _draw() -> void:
+	# ---- mode texture peinte : l'image contient déjà tiges, décor, château ----
+	if _texture != null:
+		draw_texture_rect(_texture, Rect2(Vector2.ZERO, size), false)
+		_dessiner_etiquette_chateau(POS_CHATEAU)
+		return
+	# ---- REPLI PROCÉDURAL (texture absente) ----
 	# ---- 1. racine au sol : bas de l'écran → premier nœud (L'Éveil) ----
 	var premier: Vector2 = positions.get("eveil", Vector2(415, 400))
 	_tracer_tige(Vector2(468.0, 560.0), premier, 11.0, 0.0, true)
@@ -68,9 +88,9 @@ func _draw() -> void:
 	_dessiner_chateau(POS_CHATEAU)
 
 # ============================================================
-# Tige de haricot : DOUBLE BRIN TRESSÉ autour d'une Bézier.
-# Deux sinusoïdes en opposition tournent autour du chemin → tresse ;
-# ombre portée, teinte, brin éclairé et liseré chaud (lumière HD).
+# Tige de haricot (repli procédural) : DOUBLE BRIN TRESSÉ autour d'une
+# Bézier. Deux sinusoïdes en opposition tournent autour du chemin →
+# tresse ; ombre portée, teinte, brin éclairé et liseré chaud (HD).
 # ============================================================
 
 func _tracer_tige(p0: Vector2, p1: Vector2, ep: float, phase: float,
@@ -201,6 +221,11 @@ func _dessiner_chateau(c: Vector2) -> void:
 	draw_rect(Rect2(c.x - 6.0, c.y - 2.0, 3.0, 5.0), Color("#ffd9a0", 0.55))
 	draw_rect(Rect2(c.x + 20.0, c.y + 2.0, 3.0, 5.0), Color("#ffd9a0", 0.7))
 	# étiquette — à DROITE du château (en bas, elle heurtait les nœuds du tronc)
+	_dessiner_etiquette_chateau(c)
+
+# Étiquette dorée du château (commune aux deux modes de rendu).
+# Position recalée : le château peint est agrandi ×1.3 (generer_haricot_selection.py).
+func _dessiner_etiquette_chateau(c: Vector2) -> void:
 	var f := Polices.titre()
-	draw_string(f, Vector2(c.x + 34.0, c.y + 5.0), "LE CHÂTEAU DU NUAGE",
+	draw_string(f, Vector2(c.x + 52.0, c.y + 14.0), "LE CHÂTEAU DU NUAGE",
 		HORIZONTAL_ALIGNMENT_LEFT, 200.0, 11.0, Color("#ffd75e", 0.85))
