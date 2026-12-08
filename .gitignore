@@ -1,0 +1,9 @@
+# Godot 4 — cache du moteur (régénéré automatiquement)
+.godot/
+
+# artifacts shell / temporaires
+nul
+*.tmp
+
+# captures de développement (grosses images, non versionnées)
+captures/

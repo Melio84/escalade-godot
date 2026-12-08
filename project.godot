@@ -1,0 +1,38 @@
+; ============================================================
+; ESCALADE — projet Godot 4.7.2 (portage du jeu web)
+; Résolution de base 960×540 (unités des données de niveaux),
+; fenêtre 1920×1080, stretch canvas_items.
+; Physique à 120 Hz = pas fixe du jeu web (PAS = 1/120).
+; ============================================================
+config_version=5
+
+[application]
+
+config/name="Escalade"
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[autoload]
+
+Donnees="*res://scripts/autoload/donnees.gd"
+Entrees="*res://scripts/autoload/entrees.gd"
+Sauvegarde="*res://scripts/autoload/sauvegarde.gd"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+window/size/window_width_override=1920
+window/size/window_height_override=1080
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[physics]
+
+common/physics_ticks_per_second=120
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=1
