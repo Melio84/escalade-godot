@@ -24,7 +24,7 @@ func construire() -> void:
 	var grille := GridContainer.new()
 	grille.columns = 2
 	grille.add_theme_constant_override("h_separation", 12)
-	grille.add_theme_constant_override("v_separation", 4)
+	grille.add_theme_constant_override("v_separation", 3)
 	grille.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	add_child(grille)
 
@@ -32,12 +32,12 @@ func construire() -> void:
 	for a in ORDRE_ACTIONS:
 		var l := Label.new()
 		l.text = String(LIBELLES_ACTIONS.get(a, a))
-		l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_font_size_override("font_size", 12)
 		l.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		grille.add_child(l)
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(160, 24)
+		b.custom_minimum_size = Vector2(150, 22)
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(_sur_bouton_touche.bind(a))
 		grille.add_child(b)

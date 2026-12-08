@@ -117,7 +117,7 @@ func _dessiner_chateau(c: Vector2) -> void:
 	draw_rect(Rect2(c.x + 2.0, c.y - 10.0, 4.0, 6.0), col_lum)
 	draw_rect(Rect2(c.x - 6.0, c.y - 2.0, 3.0, 5.0), Color("#ffd9a0", 0.55))
 	draw_rect(Rect2(c.x + 20.0, c.y + 2.0, 3.0, 5.0), Color("#ffd9a0", 0.7))
-	# étiquette
+	# étiquette — à DROITE du château (en bas, elle heurtait les nœuds du tronc)
 	var f := Polices.titre()
-	draw_string(f, Vector2(c.x - 90.0, c.y + 36.0), "LE CHÂTEAU DU NUAGE",
-		HORIZONTAL_ALIGNMENT_LEFT, 180.0, 11.0, Color("#ffd75e", 0.85))
+	draw_string(f, Vector2(c.x + 34.0, c.y + 5.0), "LE CHÂTEAU DU NUAGE",
+		HORIZONTAL_ALIGNMENT_LEFT, 200.0, 11.0, Color("#ffd75e", 0.85))

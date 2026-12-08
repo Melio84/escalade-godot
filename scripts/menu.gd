@@ -262,26 +262,26 @@ func _construire_ecran_selection() -> void:
 	bs.bg_color = Color(0.04, 0.03, 0.09, 0.88)
 	bs.border_color = Color("#e8a05a", 0.3)
 	bs.set_border_width_all(1)
-	bs.set_corner_radius_top_left(0)
-	bs.set_corner_radius_top_right(0)
+	bs.corner_radius_top_left = 14
+	bs.corner_radius_top_right = 14
 	bande.add_theme_stylebox_override("panel", bs)
 	e.add_child(bande)
 
 	_bande_titre = Label.new()
-	_bande_titre.position = Vector2(24.0, -92.0)
+	_bande_titre.position = Vector2(24.0, Donnees.vh - 90.0)
 	_bande_titre.add_theme_font_override("font", Polices.titre())
 	_bande_titre.add_theme_font_size_override("font_size", 17)
 	_bande_titre.add_theme_color_override("font_color", Color("#ffd75e"))
 	e.add_child(_bande_titre)
 
 	_bande_info = Label.new()
-	_bande_info.position = Vector2(24.0, -66.0)
+	_bande_info.position = Vector2(24.0, Donnees.vh - 64.0)
 	_bande_info.add_theme_font_size_override("font_size", 12)
 	_bande_info.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
 	e.add_child(_bande_info)
 
 	_bande_mentor = Label.new()
-	_bande_mentor.position = Vector2(24.0, -46.0)
+	_bande_mentor.position = Vector2(24.0, Donnees.vh - 44.0)
 	_bande_mentor.add_theme_font_size_override("font_size", 12)
 	_bande_mentor.add_theme_color_override("font_color", Color("#9ad0c0", 0.9))
 	_bande_mentor.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -292,7 +292,7 @@ func _construire_ecran_selection() -> void:
 	_bande_aide.text = "↑↓ : choisir · Clic / ENTRÉE : grimper · ÉCHAP : retour"
 	_bande_aide.add_theme_font_size_override("font_size", 11)
 	_bande_aide.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
-	_bande_aide.position = Vector2(Donnees.vw - 320.0, -22.0)
+	_bande_aide.position = Vector2(Donnees.vw - 330.0, Donnees.vh - 22.0)
 	e.add_child(_bande_aide)
 
 func _afficher_menu() -> void:
@@ -312,7 +312,7 @@ func _rafraichir_selection() -> void:
 
 		if not ouvert:
 			b.text = "🔒"
-			b.add_theme_font_override("font", null)
+			b.remove_theme_font_override("font")   # police système (fallback emoji)
 			b.add_theme_font_size_override("font_size", 14)
 			_style_noeud(b, Color(0.06, 0.05, 0.10, 0.8), Color(1, 1, 1, 0.22), 2)
 		else:
@@ -412,7 +412,8 @@ func _maj_bande() -> void:
 				(niv.get("etoiles", []) as Array).size()]
 	else:
 		var total := (niv.get("etoiles", []) as Array).size()
-		var pris := int(best.get("haricots", 0)) if best != null else 0
+		# clamp : les vieilles sauvegardes de tests peuvent dépasser le total
+		var pris := mini(int(best.get("haricots", 0)) if best != null else 0, total)
 		var record := Utl.format_temps(float(best.get("temps", 0.0))) if best != null else "--:--.-"
 		_bande_info.text = "Haricots : %d/%d    Meilleur : %s    Par : %s" % [
 			pris, total, record, Utl.format_temps(float(niv.get("parTemps", 0)))]
@@ -464,9 +465,9 @@ func _construire_ecran_equipement() -> void:
 
 	var hb := HBoxContainer.new()
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	hb.set_anchors_preset(Control.PRESET_CENTER)
-	hb.offset_top = -40.0
-	hb.offset_bottom = 200.0
+	hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hb.offset_top = 76.0
+	hb.offset_bottom = -20.0
 	hb.add_theme_constant_override("separation", 26)
 	e.add_child(hb)
 	for id in SKINS_ORDRE:
@@ -506,9 +507,10 @@ func _construire_carte(id: String) -> Panel:
 	var nom := Label.new()
 	nom.text = String(sk.get("nom", id))
 	nom.add_theme_font_override("font", Polices.titre())
-	nom.add_theme_font_size_override("font_size", 16)
+	nom.add_theme_font_size_override("font_size", 15)
 	nom.add_theme_color_override("font_color", Color("#ffd75e"))
 	nom.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nom.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(nom)
 
 	var desc := Label.new()
@@ -519,6 +521,10 @@ func _construire_carte(id: String) -> Panel:
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(desc)
 
+	# l'état (équipé / disponible / verrouillé) est calé en bas de la carte
+	var esp := Control.new()
+	esp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(esp)
 	var etat_lbl := Label.new()
 	etat_lbl.name = "Etat"
 	etat_lbl.add_theme_font_size_override("font_size", 12)
@@ -575,25 +581,25 @@ func _construire_ecran_parametres() -> void:
 	var titre := Label.new()
 	titre.text = "PARAMÈTRES"
 	titre.add_theme_font_override("font", Polices.titre())
-	titre.add_theme_font_size_override("font_size", 30)
+	titre.add_theme_font_size_override("font_size", 26)
 	titre.add_theme_color_override("font_color", Color("#f5e9d5"))
 	titre.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	titre.position = Vector2(0.0, 22.0)
+	titre.position = Vector2(0.0, 14.0)
 	titre.custom_minimum_size = Vector2(Donnees.vw, 0)
 	e.add_child(titre)
 
 	var vb := VBoxContainer.new()
 	vb.set_anchors_preset(Control.PRESET_CENTER)
-	vb.offset_left = -200.0
-	vb.offset_top = -190.0
-	vb.offset_right = 200.0
-	vb.offset_bottom = 200.0
-	vb.add_theme_constant_override("separation", 8)
+	vb.offset_left = -210.0
+	vb.offset_top = -206.0
+	vb.offset_right = 210.0
+	vb.offset_bottom = 242.0
+	vb.add_theme_constant_override("separation", 6)
 	e.add_child(vb)
 
 	var sous := Label.new()
 	sous.text = "Commandes — cliquez une touche pour la réattribuer"
-	sous.add_theme_font_size_override("font_size", 12)
+	sous.add_theme_font_size_override("font_size", 11)
 	sous.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
 	sous.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sous)
@@ -701,6 +707,8 @@ func _afficher(nom: String, animer: bool = true) -> void:
 	etat = nom
 	if nom == "selection":
 		_rafraichir_selection()
+	if nom == "equipement":
+		_rafraichir_cartes()
 	if animer:
 		_rect_fondu.color.a = 1.0
 		var tw := create_tween()
