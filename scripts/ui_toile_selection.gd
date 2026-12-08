@@ -226,6 +226,7 @@ func _dessiner_chateau(c: Vector2) -> void:
 # Étiquette dorée du château (commune aux deux modes de rendu).
 # Position recalée : le château peint est agrandi ×1.3 (generer_haricot_selection.py).
 func _dessiner_etiquette_chateau(c: Vector2) -> void:
+	# (décalage recalé : le château peint ×1.3 déborde à droite)
 	var f := Polices.titre()
-	draw_string(f, Vector2(c.x + 52.0, c.y + 14.0), "LE CHÂTEAU DU NUAGE",
+	draw_string(f, Vector2(c.x + 64.0, c.y + 14.0), "LE CHÂTEAU DU NUAGE",
 		HORIZONTAL_ALIGNMENT_LEFT, 200.0, 11.0, Color("#ffd75e", 0.85))

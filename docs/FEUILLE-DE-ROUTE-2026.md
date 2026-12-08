@@ -1,8 +1,8 @@
 # FEUILLE DE ROUTE 2026 — ESCALADE (Godot)
 
 > Document de suivi pour les prochains agents. Mis à jour à chaque jalon.
-> Dernière mise à jour : 2026-12-08 (lot « haricot peint » terminé — écran de
-> sélection en texture peinte hors-jeu).
+> Dernière mise à jour : 2026-12-08 (révision organique du haricot +
+> fix bug « écran vide » + prompts sprites joueur créés).
 > Contraintes permanentes : voir `docs/PROMPT-REFONTE-2026.md` §1 et §8
 > (rendu 2026 AAA 2D, hors-ligne, français, pixel art CELESTE REJETÉ,
 > grain photographic REJETÉ, ne pas toucher `../escalade/`, ne pas
@@ -74,10 +74,62 @@
   `escalade-godot`), puis `--headless --import` avant capture. Capture validée :
   `captures/r8b_selection_haricot.png`.
 
+### Lot « révision organique du haricot »  ← TERMINÉ 2026-12-08
+- Retour utilisateur : « évite les formes en Z, plus organique, élargis le
+  tronc, niveaux sur une feuille du gros tronc, branches épaisses qui
+  s'affinent vers la pointe ».
+- `tools/generer_haricot_selection.py` révisé :
+  - Tronc = S-courbe LISSÉE hors des nœuds (`ctrl_tronc`, 10 points),
+    élargi `Tige(ctrl, 42.0, 22.0, renflement=2.0)` au lieu des segments en Z.
+  - Branches naissent du tronc via `point_tronc_a_y()` (attaches à y=158 ouest
+    / y=172 est, décalées ±0.2) — plus de raccord anguleux.
+  - Branches effilées : `Tige(..., 20.0, 4.5)` SANS renflement, vrilles aux
+    pointes.
+  - NOUVEAU : `noeud_sur_feuille(draw, tige, noeud, taille, vrille_p)` —
+    chaque nœud de niveau repose sur une grande feuille-terrasse (pétiole
+    `troncon_vers` + `feuille(..., L=88*taille)`).
+  - `feuille()` a un nouveau paramètre `sens=1` (courbure = 0.22*L*sens) —
+    INDISPENSABLE sinon les feuilles gauches courbaient vers le haut.
+  - Nuages ceinturant le tronc (pas seulement au château).
+  - Ordre de peinture : nuages → branches (avant tronc) → tronc → habiller →
+    nœuds-sur-feuilles → motte → haricots dorés (cime/souffle) → château.
+- ⚠️ L'id du niveau est `"evroulement"` (typo présente dans les données,
+  ne pas « corriger » en "eboulement").
+- Capture validée : `captures/r9b_selection_organique.png`
+  (avant = `r8b_selection_haricot.png`). Reste optionnel : variations de
+  teinte des feuilles, densité du haut près du château.
+
+### Fix bug « écran vide » au changement de niveau  ← TERMINÉ 2026-12-08
+- Symptôme utilisateur : après avoir fini un niveau, changer de niveau depuis
+  le menu affiche parfois un écran vide.
+- Cause racine : `_sur_sortie` (`scripts/niveau.gd`) laisse le voile de
+  transition coulissant à x=0 (recouvre tout l'écran) et `charger_niveau` ne
+  le remettait jamais hors écran → le nouveau niveau était masqué.
+- FIX : dans `charger_niveau`, après `_creer_overlays()` si besoin :
+  `voile.color = Utl.hc(theme.get("prof", "#160a18"))` +
+  `voile.position = Vector2(Donnees.vw, 0.0)` (remise à zéro hors écran).
+- Garde défensive `scripts/hud.gd` : `if lab_haricots == null: return` /
+  `if lab_chrono == null: return` (SCRIPT ERROR réel : signal
+  `haricots_changes` émis par `charger_niveau` avant `construire()`).
+- `scripts/main.gd` : `_retour_menu()` rafraîchit la sélection
+  (`menu.ouvrir_ecran("selection")` si `etat == "selection"`).
+- Diagnostic rejouable : flag `--test-bug-selection` (scénario
+  finir niveau → bilan → menu → changer de niveau, force
+  `voile.position = Vector2.ZERO` à t=3.0). Captures : avant
+  `captures/dbg_bug_selection.png`, après `captures/dbg_fix_voile.png`.
+
+### Prompts sprites joueur  ← DOC CRÉÉE, EN ATTENTE DU CHOIX PERSO
+- `docs/PROMPTS-SPRITES-JOUEUR.md` : prompts ComfyUI complets + §2 « CHOIX À
+  FAIRE PAR L'UTILISATEUR » (profils A/B/C par ligne : silhouette,
+  proportions, vêtements, écharpe, cheveux, teintes ; recommandations
+  marquées : profil A, silhouette A 1:2, salopette A, écharpe rouge-orangé).
+- ⚠️ NE PAS générer les sprites sans que l'utilisateur ait fait ses choix.
+
 ### Manques §6 du brief — à traiter dans cet ordre (validé « go manques 1-5 »)
 1. **Sprites joueur animés** — idle, run, jump, fall, dash, hurt, land.
    Option v1 : animation procédurale (poses + écharpe) avant sprite sheet
-   ComfyUI. GROS MANQUE.
+   ComfyUI. GROS MANQUE. ⚠️ BLOQUÉ : en attente du choix du perso par
+   l'utilisateur → voir `docs/PROMPTS-SPRITES-JOUEUR.md` §2.
 2. **Tileset peint plateformes** — repaint/régénération uniforme des tuiles
    existantes (pas de marches visibles, lumière haute-droite).
 3. **Normal/height maps** (Laigter) pour l'éclairage 2D.
@@ -87,8 +139,14 @@
    10 thèmes « ambiances » dans `data/niveaux.json`).
    (Le lot 2 ci-dessus en est le début pour le thème aube.)
 
+### Retour utilisateur « PLUS TARD » (après manques 1-5) — noté 2026-12-08
+- « Le graphisme des NIVEAUX et des PARTÍCULES est encore trop basique »
+  → lot détail des niveaux : particules enrichies (plus de variété,
+  traînées, lueurs), décors de bord (vignettes de sol/murs peints), decals
+  (mousses, fissures, traces), environnement animé subtil.
+- À planifier APRÈS la file manques 1-5 validée.
+
 ### Après (quand l'utilisateur le demandera)
-- Détails 2026 : particules, environnement animé, decals, occluders riches.
 - Mécaniques/juice si demandé.
 - ⚠️ AUDIO : musique/SFX manquants — hors périmètre graphique, à signaler
   à l'utilisateur, ne pas le faire sans demande.
@@ -120,3 +178,10 @@
   texture avec repli procédural. Recherches 2D appliquées (Hollow Knight :
   séparation par valeurs, Ori : lumière peinte, Dead Cells : lisibilité).
   Capture validée : r8b_selection_haricot.png.
+- 2026-12-08 bis : révision organique du haricot (S-courbe lissée, tronc
+  élargi 42→22, branches effilées 20→4.5, nœuds sur feuilles-terrasses L=88,
+  nuages ceinturant le tronc) + FIX bug « écran vide » (remise à zéro du
+  voile dans `charger_niveau`, gardes HUD, refresh sélection au retour menu,
+  scénario `--test-bug-selection`) + création `docs/PROMPTS-SPRITES-JOUEUR.md`
+  (prompts ComfyUI + choix du perso à faire par l'utilisateur).
+  Captures : r9b_selection_organique.png, dbg_fix_voile.png.

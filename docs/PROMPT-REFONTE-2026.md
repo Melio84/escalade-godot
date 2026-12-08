@@ -288,3 +288,45 @@ Fait :
   niveaux verrouillés = comportement normal).
 
 Prochain lot : manques §6 dans l'ordre 1→5 (sprites joueur animés en tête).
+
+### 2026-12-08 — RÉVISION ORGANIQUE DU HARICOT + FIX BUG « ÉCRAN VIDE » + PROMPTS SPRITES
+Retour utilisateur : formes en Z à éviter, rendu plus organique, tronc élargi,
+niveaux posés sur des feuilles du gros tronc, branches épaisses → effilées.
+Également : bug « écran vide » après avoir fini un niveau, et demande de
+prompts pour que l'utilisateur choisisse les détails du perso.
+Fait :
+- `tools/generer_haricot_selection.py` révisé (révision organique) :
+  - Tronc = S-courbe lissée (`ctrl_tronc`, 10 points hors des nœuds),
+    élargi à 42→22 px avec renflement — plus de segments en Z.
+  - Branches nées du tronc via `point_tronc_a_y()` (attaches y=158 ouest /
+    y=172 est) et effilées 20→4.5 px sans renflement, vrilles aux pointes.
+  - NOUVEAU `noeud_sur_feuille()` : chaque nœud de niveau repose sur une
+    grande feuille-terrasse (pétiole depuis la tige + `feuille(..., L=88)`).
+  - `feuille()` : nouveau paramètre `sens=1` (courbure signée) — indispensable
+    pour que les feuilles gauches courbent vers le bas.
+  - Nuages ceinturant le tronc ; ordre de peinture : nuages → branches →
+    tronc → habillage → nœuds-sur-feuilles → motte → haricots dorés → château.
+  - ⚠️ L'id du niveau est `"evroulement"` (typo dans les données, ne pas
+    corriger). Capture après : `captures/r9b_selection_organique.png`
+    (avant : `r8b_selection_haricot.png`).
+- FIX bug « écran vide » : `_sur_sortie` (niveau.gd) laisse le voile de
+  transition à x=0 et `charger_niveau` ne le remettait jamais hors écran →
+  le niveau suivant était masqué. Corrigé par remise à zéro du voile dans
+  `charger_niveau`. En complément : gardes null dans `hud.gd` (SCRIPT ERROR
+  réel : signal `haricots_changes` émis avant `construire()`), et
+  `_retour_menu()` (main.gd) rafraîchit la sélection.
+- Diagnostic rejouable : `--test-bug-selection` dans main.gd (scénario finir
+  niveau → bilan → menu → changer de niveau). Captures : avant
+  `dbg_bug_selection.png`, après `dbg_fix_voile.png`.
+- NOUVEAU doc `docs/PROMPTS-SPRITES-JOUEUR.md` : prompts ComfyUI complets
+  (idle/run/jump/fall/dash/hurt/land + planches) + §2 « CHOIX À FAIRE PAR
+  L'UTILISATEUR » (profils A/B/C par ligne, recommandations marquées).
+  ⚠️ NE PAS générer sans les choix de l'utilisateur.
+- File des lots : manques 1-5 validés (« go manques 1-5 »). Nouveau retour
+  utilisateur NOTÉ pour PLUS TARD (après manques 1-5) : « graphisme des
+  niveaux et des particules encore trop basique » → lot détail des niveaux
+  (particules enrichies, décors de bord, decals).
+
+Prochain lot : manques §6 dans l'ordre 1→5 — le lot 1 (sprites joueur)
+est BLOQUÉ tant que l'utilisateur n'a pas choisi les détails du perso
+(§2 de `docs/PROMPTS-SPRITES-JOUEUR.md`).

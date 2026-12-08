@@ -221,6 +221,12 @@ func charger_niveau(id: String) -> void:
 	# ---- overlays ----
 	if cl_overlays == null:
 		_creer_overlays()
+	# FIX bug « écran vide » : à la fin d'un niveau, le voile coulissant de
+	# transition (_sur_sortie) reste à position.x = 0 — il RECUBRE tout
+	# l'écran. Sans remise à zéro, le niveau suivant (ou « Rejouer ») s'affiche
+	# derrière un voile opaque → écran vide signalé par l'utilisateur.
+	voile.color = Utl.hc(theme.get("prof", "#160a18"))
+	voile.position = Vector2(Donnees.vw, 0.0)   # hors écran à droite
 	temps_niveau = 0.0
 	morts = 0
 	shake = 0.0

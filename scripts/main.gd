@@ -34,6 +34,7 @@ var pause_debug := false    # --pause : ouvrir le menu pause (capture de l'UI)
 var veille_plans := false   # --veille-plans : éveiller tous les plans de haricot (captures)
 var niveau_debug := ""      # --niveau=id : charger un niveau précis (captures DA par zone)
 var ecran_debug := ""       # --ecran=… : ouvrir directement un écran du menu (captures)
+var test_bug_selection := false  # --test-bug-selection : rejoue « finir un niveau → menu → sélection » (diagnostic bug écran vide)
 var t_saut_demo := 0.0
 
 var _niveau: Node2D
@@ -59,6 +60,8 @@ func _ready() -> void:
 			pause_debug = true
 		elif a.begins_with("--ecran="):
 			ecran_debug = a.substr("--ecran=".length())
+		elif a == "--test-bug-selection":
+			test_bug_selection = true
 
 	# démarrage en jeu direct uniquement pour les boucles automatiques ;
 	# sinon : MENU principal (accès à tous les niveaux via la sélection)
@@ -132,6 +135,39 @@ func _ready() -> void:
 		menu.niveau_demande.connect(_lancer_niveau)
 		if ecran_debug != "":
 			menu.ouvrir_ecran(ecran_debug)
+		if test_bug_selection:
+			_scenario_bug_selection()
+
+# Diagnostic du bug « écran vide après avoir fini un niveau » :
+# menu → sélection → lancer un niveau → finir (bilan) → retour menu → sélection.
+func _scenario_bug_selection() -> void:
+	menu.ouvrir_ecran("selection")
+	get_tree().create_timer(1.5).timeout.connect(func(): _lancer_niveau("eveil"))
+	# t=3.0 : on simule la FIN du niveau — le voile coulissant reste à x=0
+	# (état réel après _sur_sortie) puis bilan
+	get_tree().create_timer(3.0).timeout.connect(func():
+		if _niveau.voile != null:
+			_niveau.voile.position = Vector2.ZERO
+		_sur_fin({"temps": 12.0, "par_temps": 25.0, "nom": "Test",
+			"haricots": 1, "total_haricots": 3, "morts": 0}))
+	get_tree().create_timer(4.5).timeout.connect(_retour_menu)
+	# t=6.0 : l'utilisateur CHANGE de niveau → c'est ici que l'écran vide
+	# apparaissait (voile toujours à x=0). Sans le fix, la capture est noire.
+	get_tree().create_timer(6.0).timeout.connect(func(): _lancer_niveau("eveil"))
+	get_tree().create_timer(7.5).timeout.connect(_diagnostic_selection)
+
+func _diagnostic_selection() -> void:
+	print("DIAG-BUG etat_session=", etat_session, " menu_null=", menu == null)
+	if menu != null:
+		print("DIAG-BUG menu.visible=", menu.visible, " etat=", menu.etat)
+		var scr = menu.get("_ecrans")
+		if scr is Dictionary and scr.has("selection"):
+			var e = scr["selection"]
+			print("DIAG-BUG selection.visible=", e.visible,
+				" children=", e.get_child_count())
+			for c in e.get_children():
+				print("   - ", c.get_class(), " ", c.name,
+					" visible=", c.visible, " pos=", c.position)
 
 func _sur_haricots(pris: int, total: int) -> void:
 	_hud.maj_haricots(pris, total)
@@ -187,6 +223,10 @@ func _retour_menu() -> void:
 		add_child(menu)
 		menu.niveau_demande.connect(_lancer_niveau)
 	menu.visible = true
+	# si on revient sur l'écran de sélection, rafraîchir les états des nœuds
+	# (records récents, niveaux déverrouillés depuis la dernière partie)
+	if menu.etat == "selection":
+		menu.ouvrir_ecran("selection")
 
 # ---- menu pause : reprise + réattribution des touches ----
 

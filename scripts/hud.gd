@@ -76,9 +76,15 @@ func _etiquette(txt: String, taille: int, col: Color) -> Label:
 	return l
 
 func maj_haricots(pris: int, total: int) -> void:
+	# garde : charger_niveau() émet haricots_changes AVANT construire() au
+	# premier lancement depuis le menu → les étiquettes sont alors Null.
+	if lab_haricots == null:
+		return
 	lab_haricots.text = "Haricots %d/%d" % [pris, total]
 
 func maj_chrono(temps: float) -> void:
+	if lab_chrono == null:
+		return
 	lab_chrono.text = Utl.format_temps(temps)
 
 func _process(delta: float) -> void:

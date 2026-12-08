@@ -205,15 +205,18 @@ def dessiner_tige(draw, tige, contour=2.6, pas_tresse=26.0, phase=0.0):
 
 
 # ------------------------------------------------------------------ décorations
-def feuille(draw, base, angle, L, nuance=0):
-    """Feuille pointue dessinée (2 arcs), contour net + nervure + liseré."""
+def feuille(draw, base, angle, L, nuance=0, sens=1):
+    """Feuille pointue dessinée (2 arcs), contour net + nervure + liseré.
+    `sens` : +1 = plumage vers le local +y (bas si la feuille va à droite),
+    -1 = plumage inversé (pour les feuilles allant à gauche : sinon leur
+    courbure pointerait vers le haut et la « terrasse » lisrait mal)."""
     ca, sa = math.cos(angle), math.sin(angle)
 
     def rot(x, y):
         return (base[0] + x * ca - y * sa, base[1] + x * sa + y * ca)
 
     n = 14
-    courbure = 0.22 * L
+    courbure = 0.22 * L * sens
     dos, vent = [], []
     for k in range(n + 1):
         t = k / n
@@ -473,6 +476,54 @@ def chateau(draw, c, s=1.3):
 
 
 # ------------------------------------------------------------------ composition
+def troncon_vers(draw, p0, p1, ep=3.0):
+    """Pétiole peint : contour sombre + corps vert (jonction tige→feuille)."""
+    draw.line([P(*p0), P(*p1)], fill=CONT, width=int((ep + 2.4) * SS))
+    draw.line([P(*p0), P(*p1)], fill=(88, 128, 70), width=int(ep * SS))
+
+
+def index_y_voisin(tige, y):
+    """Index du point de la tige le plus proche de la hauteur `y`."""
+    best, bi = 1e18, 0
+    for i, p in enumerate(tige.pts):
+        d = abs(p[1] - y)
+        if d < best:
+            best, bi = d, i
+    return bi
+
+
+def point_tronc_a_y(tige, y, cote=0.0):
+    """Point de la tige à la hauteur `y`, décalé de `cote`×demi-largeur
+    vers la normale (cote<0 gauche, >0 droite)."""
+    i = index_y_voisin(tige, y)
+    p, n, w = tige.pts[i], tige.nrm[i], tige.w[i]
+    return (p[0] + n[0] * cote * w, p[1] + n[1] * cote * w)
+
+
+def noeud_sur_feuille(draw, tige, noeud, taille=1.0, vrille_p=0.35):
+    """NOEUD-SUR-FEUILLE (demande utilisateur : « les niveaux soient sur une
+    feuille du gros tronc ») : pétiole depuis la tige + grande feuille
+    pointue en « terrasse » ; le bouton (40 px, posé par menu.gd) repose
+    au centre de la feuille."""
+    i = index_y_voisin(tige, noeud[1])
+    p, n, w = tige.pts[i], tige.nrm[i], tige.w[i]
+    cote = 1.0 if noeud[0] >= p[0] else -1.0
+    att = (p[0] + n[0] * cote * w * 0.42, p[1] + n[1] * cote * w * 0.42)
+    L = 88.0 * taille
+    # base de la feuille : côté tige, SOUS le bouton — la pointe déborde
+    # nettement de part et d'autre du bouton (40 px) : effet « terrasse »
+    e = (noeud[0] - cote * L * 0.42, noeud[1] + 11.0)
+    troncon_vers(draw, att, e, ep=3.2)
+    if cote > 0:
+        angle, sens = -0.10, 1
+    else:
+        angle, sens = math.pi + 0.10, -1
+    feuille(draw, e, angle, L, nuance=0, sens=sens)
+    if random.random() < vrille_p:
+        vrille(draw, att, math.atan2(n[1] * cote, n[0] * cote) + 0.7,
+               echelle=0.5)
+
+
 def habiller(draw, tige, noeuds, espacement=30.0, taille0=22.0, fleurs=True):
     """Feuilles + vrilles + fleurs + gousses le long d'une tige."""
     total = tige.cum[-1]
@@ -533,42 +584,59 @@ def principal():
     nuage(draw, POS_CHATEAU[0] + 6, POS_CHATEAU[1] + 46, echelle=1.15, alpha=0.55)
 
     # 2. nuages légers ceinturant la tige vers le milieu (réf. image 1)
-    nuage(draw, 415, 272, echelle=0.72, alpha=0.92, boule=1)
-    nuage(draw, 555, 292, echelle=0.55, alpha=0.8)
+    nuage(draw, 432, 296, echelle=0.62, alpha=0.85, boule=1)
+    nuage(draw, 545, 304, echelle=0.50, alpha=0.72)
 
-    # 3. branches (dessinées AVANT le tronc : la jonction est recouverte)
-    #    branche ouest : averse → racine → givre → cime
-    ctrl_ouest = [(548, 104), pos["racine"], pos["givre"], pos["cime"]]
-    tige_ouest = Tige(ctrl_ouest, 19.0, 9.0, renflement=2.0)
+    # 3. TRONC principal : S-courbe LISSÉE (plus de zigzag « forme en Z »,
+    #    demande utilisateur) et ÉLARGI (base 42 → sommet 22). Il ne passe
+    #    PLUS par les nœuds : chaque niveau est posé sur une feuille-terrasse
+    #    poussée depuis le tronc (étape 5).
+    ctrl_tronc = [(455, 548), (446, 476), (470, 408), (490, 348),
+                  (472, 288), (488, 230), (470, 176), (484, 126),
+                  (480, 84), (POS_CHATEAU[0] - 2, POS_CHATEAU[1] + 18)]
+    tige_tronc = Tige(ctrl_tronc, 42.0, 22.0, renflement=2.0)
+
+    # 4. branches : arcs DOUX épanouis depuis le haut du tronc, ÉPAISSES à
+    #    la naissance et qui S'AFFINENT vers la pointe (20 → 4.5 px).
+    #    Dessinées AVANT le tronc : la jonction est recouverte.
+    att_ouest = point_tronc_a_y(tige_tronc, 158.0, -0.2)
+    att_est = point_tronc_a_y(tige_tronc, 172.0, 0.2)
+    ctrl_ouest = [att_ouest, (392, 206), pos["racine"], pos["givre"], pos["cime"]]
+    tige_ouest = Tige(ctrl_ouest, 20.0, 4.5)
     dessiner_tige(draw, tige_ouest, pas_tresse=24.0, phase=1.7)
-    #    branche est : averse → faille → éboulement → souffle
-    ctrl_est = [(572, 104), pos["faille"], pos["evroulement"], pos["souffle"]]
-    tige_est = Tige(ctrl_est, 19.0, 9.0, renflement=2.0)
+    ctrl_est = [att_est, (568, 214), pos["faille"], pos["evroulement"], pos["souffle"]]
+    tige_est = Tige(ctrl_est, 20.0, 4.5)
     dessiner_tige(draw, tige_est, pas_tresse=24.0, phase=4.1)
+    vrille(draw, pos["cime"], math.pi - 0.5, echelle=0.8)
+    vrille(draw, pos["souffle"], -0.5, echelle=0.8)
     habiller(draw, tige_ouest, [pos["racine"], pos["givre"], pos["cime"]],
-             espacement=32.0, taille0=27.0, fleurs=True)
+             espacement=34.0, taille0=25.0, fleurs=True)
     habiller(draw, tige_est, [pos["faille"], pos["evroulement"], pos["souffle"]],
-             espacement=32.0, taille0=27.0, fleurs=True)
+             espacement=34.0, taille0=25.0, fleurs=True)
 
-    # 4. tronc principal : sol → éveil → … → aversee → pointe du château
-    ctrl_tronc = [(452, 528), pos["eveil"], pos["vent"], pos["dents"],
-                  pos["ascension"], pos["tempete"], pos["haricot"],
-                  pos["tige"], pos["rafale"], pos["ronceux"], pos["averse"],
-                  (POS_CHATEAU[0] + 2, POS_CHATEAU[1] + 34)]
-    tige_tronc = Tige(ctrl_tronc, 30.0, 14.0, renflement=2.5)
     dessiner_tige(draw, tige_tronc, pas_tresse=30.0, phase=0.6)
     habiller(draw, tige_tronc, [pos[k] for k in pos],
-             espacement=27.0, taille0=27.0, fleurs=True)
+             espacement=30.0, taille0=25.0, fleurs=True)
 
-    # 5. motte de terre au pied (devant la base du tronc)
+    # 5. NŒUDS-SUR-FEUILLES : chaque niveau repose sur une grande feuille
+    #    pointue (« terrasse ») poussée depuis le tronc ou une branche.
+    for nid in ("eveil", "vent", "dents", "ascension", "tempete", "haricot",
+                "tige", "rafale", "ronceux", "averse"):
+        noeud_sur_feuille(draw, tige_tronc, pos[nid])
+    for nid in ("racine", "givre", "cime"):
+        noeud_sur_feuille(draw, tige_ouest, pos[nid], taille=0.92)
+    for nid in ("faille", "evroulement", "souffle"):
+        noeud_sur_feuille(draw, tige_est, pos[nid], taille=0.92)
+
+    # 6. motte de terre au pied (devant la base du tronc)
     motte(draw)
 
-    # 6. haricots dorés aux sommets de branche (récompenses)
+    # 7. haricots dorés aux sommets de branche (récompenses)
     for nid in ("cime", "souffle"):
         p = pos[nid]
         haricot_dore(draw, (p[0] + 2.0, p[1] + 34.0), r=9.0)
 
-    # 7. château du nuage au sommet (couronne)
+    # 8. château du nuage au sommet (couronne)
     chateau(draw, POS_CHATEAU)
 
     # ---- rendu : réduction du suréchantillon ----
