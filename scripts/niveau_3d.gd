@@ -112,6 +112,7 @@ var _piques3d: Array = []     # [{nodes: Array, coupe: String}]
 var _parallaxe: Array = []    # [{node: Node3D, facteur: float}]
 var _mm_parts: MultiMesh      # particules du cerveau (miroir MultiMesh)
 var _mm_motes: MultiMesh      # motes dorées de la porte
+var _nuages: Array = []       # [{node: Node3D, v: float, dy: float}]
 var tps := 0.0
 
 const CAP_PARTS := 400        # capacités MultiMesh (au-delà : troncature)
@@ -189,6 +190,7 @@ func _process(_delta: float) -> void:
 	_maj_piques()
 	_maj_particules3d()
 	_maj_parallaxe()
+	_maj_nuages(_delta)
 
 func _maj_parallaxe() -> void:
 	var cx := _cam3d.position.x
@@ -211,6 +213,7 @@ func _construire_monde() -> void:
 	_haricots3d.clear()
 	_piques3d.clear()
 	_parallaxe.clear()
+	_nuages.clear()
 	if _cerveau.donnees_niveau.is_empty():
 		return
 	var theme: Dictionary = _cerveau.theme
@@ -218,6 +221,8 @@ func _construire_monde() -> void:
 	_creer_parallaxe(theme)
 	_creer_collines(theme)
 	_creer_terrains(theme)
+	_creer_vegetation(theme)
+	_creer_nuages(theme)
 	_creer_piques()
 	_creer_haricots()
 	_creer_porte(theme)
@@ -292,6 +297,17 @@ func _creer_ambiance(theme: Dictionary) -> void:
 	soleil.light_energy = 1.15
 	soleil.shadow_enabled = true
 	_monde.add_child(soleil)
+
+	var rim := DirectionalLight3D.new()
+	rim.name = "RimFroid"
+	# lumière froide secondaire haut-droite-derrière : accroche le flanc
+	# droit des roches et détache les silhouettes du ciel ; sans ombres
+	# (coût nul)
+	rim.rotation_degrees = Vector3(-38.0, 142.0, 8.0)
+	rim.light_color = Utl.melanger(Utl.hc(ciel[1]), Color("#9fc8ff"), 0.55)
+	rim.light_energy = 0.4
+	rim.shadow_enabled = false
+	_monde.add_child(rim)
 
 # ---- parallaxe : grands plans dégradés à Z négatif ----
 
@@ -455,6 +471,132 @@ func _creer_terrains(theme: Dictionary) -> void:
 		# projeterait une bande d'ombre de ~2 u sur le cap avant
 		trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		racine.add_child(trim)
+
+# ---- végétation : touffes d'herbe au sommet des plateformes ----
+# Miroir 3D du Fond 2D (touffes le long de l'arête, 3-7 lames de
+# 6-15 px) ; hash déterministe par colonne → même niveau à chaque
+# partie. Cônes à 3 faces : coût négligeable, un seul draw call.
+
+func _creer_vegetation(theme: Dictionary) -> void:
+	var style := String(theme.get("style", "roche"))
+	if style == "nuage" or style == "neige":
+		return  # pas de végétation sur nuages et glace
+	var vert_prof := Utl.melanger(Utl.hc(theme.get("prof", "#160a18")),
+		Color(0.10, 0.22, 0.16), 0.55)
+	var vert_lum := Utl.melanger(Utl.assombrir(vert_prof, 0.25),
+		Utl.hc(theme.get("lum", "#ffd9a0")), 0.30)
+	# passe 1 : comptage exact des lames (capacité MultiMesh)
+	var besoin := 0
+	for s in _cerveau.solides:
+		var r: Rect2 = s["r"]
+		if not _solide_vert(s, r):
+			continue
+		besoin += _nb_lames(r)
+	if besoin == 0:
+		return
+	var brin := CylinderMesh.new()
+	brin.top_radius = 0.0
+	brin.bottom_radius = 0.05
+	brin.height = 1.0
+	brin.radial_segments = 3
+	var mat := _mat(Color.WHITE, 0.9)
+	mat.vertex_color_use_as_albedo = true
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = brin
+	mm.instance_count = maxi(besoin, 64)
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "Vegetation"
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_monde.add_child(mi)
+	# passe 2 : placement déterministe (mêmes conditions que passe 1)
+	var i := 0
+	var tm_hors := Transform3D(Basis(), Vector3(0.0, -9999.0, 0.0))
+	for s in _cerveau.solides:
+		var r: Rect2 = s["r"]
+		if not _solide_vert(s, r):
+			continue
+		var g := r.position.x * 0.173 + r.position.y * 0.311
+		var xc := (r.position.x + r.size.x * 0.5) / PXU
+		var zc := 0.10 * sin(xc * 0.35 + 1.7) + 0.25
+		var top := -r.position.y / PXU
+		var lw := r.size.x / PXU
+		var nb := _nb_lames(r)
+		for b in nb:
+			if i >= mm.instance_count:
+				break
+			var hb := 0.35 + Utl.hachoir(g * 5.1 + b * 1.7) * 0.55
+			var lean := (Utl.hachoir(g * 7.9 + b * 2.3) - 0.5) * 0.5
+			var bx := xc + (float(b) - float(nb) * 0.5) * 0.26 \
+				+ (Utl.hachoir(g + b * 3.7) - 0.5) * 0.5
+			var bs := Basis()
+			bs = bs.rotated(Vector3(0.0, 0.0, 1.0), lean)
+			mm.set_instance_transform(i, Transform3D(bs,
+				Vector3(bx, top - 0.05 + hb * 0.5, zc))
+				.scaled_local(Vector3(1.0, hb, 1.0)))
+			# côté droit de la colonne : lame éclairée (miroir du Fond 2D)
+			mm.set_instance_color(i,
+				vert_lum if bx > xc + lw * 0.05 else vert_prof)
+			i += 1
+	for k in range(i, mm.instance_count):
+		mm.set_instance_transform(k, tm_hors)
+
+func _solide_vert(s: Dictionary, r: Rect2) -> bool:
+	if not bool(s.get("org", false)) or bool(s.get("glace", false)):
+		return false
+	# espacements naturels entre les touffes (miroir du Fond 2D)
+	return Utl.hachoir(r.position.x * 0.173 + r.position.y * 0.311
+		* 1.31) >= 0.45
+
+func _nb_lames(r: Rect2) -> int:
+	var g := r.position.x * 0.173 + r.position.y * 0.311
+	return 3 + int(Utl.hachoir(g * 2.7) * 4.0)
+
+# ---- nuages procéduraux dérivants : quads mous à Z = -45 ----
+# pas de texture importée : le halo radial procedural du moteur
+# étiré en quad donne des banises douces ; dérive lente + suivi
+# caméra (y relatif) pour rester dans le haut du champ.
+
+func _creer_nuages(theme: Dictionary) -> void:
+	var style := String(theme.get("style", "roche"))
+	if style in ["nuage", "neige", "grotte", "chateau"]:
+		return
+	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
+	var col := Utl.melanger(Utl.hc(ciel[2]), Color.WHITE, 0.55)
+	var tex := Tex3DScript.halo(64, 0.5)
+	var mat := _mat_unshade(tex,
+		Color(col.r, col.g, col.b, 0.45))
+	for k in 7:
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		var lg := 18.0 + Utl.hachoir(k * 3.7) * 26.0
+		q.size = Vector2(lg, lg * (0.28 + Utl.hachoir(k * 5.1) * 0.2))
+		mi.mesh = q
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# z=-20 : devant CollinePres (z=-25) pour échapper au brouillard
+		# de profondeur (à z=-45 la brume les noyait dans le ciel)
+		mi.position = Vector3(-70.0 + Utl.hachoir(k * 7.3) * 140.0,
+			0.0, -20.0)
+		_monde.add_child(mi)
+		# dy dans le tiers supérieur de l'écran (demi-hauteur ortho = 27)
+		_nuages.append({"node": mi, "v": 0.25 + Utl.hachoir(k * 13.1) * 0.5,
+			"dy": 7.0 + Utl.hachoir(k * 11.7) * 9.0})
+
+func _maj_nuages(delta: float) -> void:
+	if _nuages.is_empty():
+		return
+	var cx := _cam3d.position.x
+	var cy := _cam3d.position.y
+	for cl in _nuages:
+		var n: Node3D = cl["node"]
+		n.position.x += float(cl["v"]) * delta
+		n.position.y = cy + float(cl["dy"])
+		if n.position.x > cx + 70.0:
+			n.position.x = cx - 70.0
 
 # ---- roche organique : maillage déterministe d'un Rect2 ----
 # Cap avant triangulé en éventail (normales +Z explicites) + jupe
