@@ -254,11 +254,18 @@ Pièges vérifiés à ne pas re-casser :
   `land`/`hurt` câblés ; `dash` en attente de la régénération utilisateur.
 - **Fluidité (2026-12-09, séance 2)** : cycle run doublé à 10 frames —
   `assets/sprites/joueur_run10.png` produit en local (`tools/inbetweens_run.py`,
-  optical flow Farneback + warp bidirectionnel à t=0,5, union des
-  silhouettes = motion blur), midpoint 5→1 inclus pour lisser le « pop »
-  de boucle. Godot priorise ce sheet automatiquement (10 frames @ 20 fps,
+  optical flow Farneback), midpoint 5→1 inclus pour lisser le « pop » de
+  boucle. Godot priorise ce sheet automatiquement (10 frames @ 20 fps,
   même boucle de 0,5 s), repli 5 frames @ 10 fps sinon. Comparatif côte à
   côte : `captures/_comparaison_fluidite.gif`.
+- **Ghost « 4 jambes » corrigé (séance 2, feedback utilisateur)** : deux
+  causes, deux correctifs dans `tools/inbetweens_run.py` :
+  1. ordre des poses sources ≠ cycle réel → `ordre_optimal()` (force brute
+     12 cycles, distance = flux moyen) reorder en [1, 3, 4, 2, 5] ;
+  2. midpoint en moyenne bidirectionnelle = union des silhouettes → deux
+     paires de jambes aux croisements de membres. Remplacé par un warp
+     UNIDIRECTIONNEL de A à mi-décalage (silhouette unique, déformation
+     subtile grâce à (1)). Validé au zoom 2× et en jeu.
 - **Verdict rig skeletal 2D** : à la taille de Jacques (22 px logiques,
   ~44 px en 1080p), un rig posé sur un **composite peint** (aucune couche
   séparée) ne ferait que déformer l’art peint sans corriger le pop entre

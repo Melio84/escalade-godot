@@ -2,11 +2,12 @@
 """In-betweenings du cycle run de Jacques (optical flow Farneback).
 
 Produit `assets/sprites/joueur_run10.png` : 10 cellules 96×96 =
-les 5 poses originales + 5 frames intermédiaires (y compris le
-midpoint 5→1 qui lisse le « pop » de boucle). Même durée de boucle
-en jeu : 10 frames @ 20 fps au lieu de 5 @ 10 fps — la fluidité
-douteuse des poses peintes se règle par le nombre d'images, pas
-par un rig (les poses sont des composites peints sans couches).
+les 5 poses originales REMISSES DANS L'ORDRE CYCLUEL OPTIMAL +
+5 frames intermédiaires (midpoint 5→1 inclus, lisse le « pop » de
+boucle). Même durée de boucle en jeu : 10 frames @ 20 fps au lieu
+de 5 @ 10 fps — la fluidité douteuse des poses peintes se règle par
+le nombre d'images, pas par un rig (poses = composites peints sans
+couches).
 
 Usage : `python tools/inbetweens_run.py` (depuis la racine du repo).
 Dépendances : numpy, opencv-python-headless, Pillow.
@@ -63,25 +64,52 @@ def warp(img: np.ndarray, f: np.ndarray, k: float) -> np.ndarray:
                      borderMode=cv2.BORDER_REPLICATE)
 
 
+def dist(a: np.ndarray, b: np.ndarray) -> float:
+    """Distance de déplacement moyen entre deux poses (flux A→B)."""
+    f = flux(a, b)
+    return float(np.sqrt((f ** 2).sum(-1)).mean())
+
+
+def ordre_optimal(frames: list) -> list:
+    """Ordre cycluel des 5 poses minimisant les déplacements consécutifs.
+
+    L'ordre des fichiers source n'est PAS le cycle de course réel (les
+    phases de jambe se suivent mal) : d'où des paires éloignées et des
+    in-betweenings fantômes. Force brute : 4! = 24 permutations, cycle
+    fermé (le wrap compte aussi) — 12 cycles uniques par symétrie."""
+    n = len(frames)
+    d = np.zeros((n, n), np.float64)
+    for i in range(n):
+        for j in range(i + 1, n):
+            d[i, j] = d[j, i] = dist(frames[i], frames[j])
+    import itertools
+    meilleur, cout = None, float("inf")
+    for perm in itertools.permutations(range(1, n)):
+        seq = (0,) + perm
+        c = sum(d[seq[i], seq[(i + 1) % n]] for i in range(n))
+        if c < cout:
+            meilleur, cout = seq, c
+    return list(meilleur)
+
+
 def midpoint(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """Frame intermédiaire t=0.5 : warp A et B à mi-chemin, moyenne."""
-    fab = flux(a, b)
-    fba = flux(b, a)
-    ma = warp(a, fab, -0.5)   # M(q) = A(q - 0.5*F_AB(q))
-    mb = warp(b, fba, -0.5)   # M(q) = B(q - 0.5*F_BA(q))
-    aa, ab = ma[..., 3], mb[..., 3]
-    alpha = np.maximum(aa, ab)          # union des silhouettes (motion-blur)
-    s = aa + ab
-    rgb = (ma[..., :3] * aa[..., None] + mb[..., :3] * ab[..., None]) \
-        / np.maximum(s, 1e-4)[..., None]
-    out = np.dstack([rgb, alpha]).astype(np.float32)
-    return out
+    """Frame intermédiaire t=0.5 : warp UNIDIRECTIONNEL de A à mi-décalage.
+
+    Anti-ghost « 4 jambes » : la moyenne bidirectionnelle (union des
+    silhouettes A et B) montrait deux paires de jambes aux croisements
+    de membres. En ne warppant que A, le midpoint garde UNE silhouette
+    unique ; l'ordre cycluel optimal (ordre_optimal) borne le
+    déplacement à mi-chemin, donc la déformation reste subtile."""
+    return warp(a, flux(a, b), -0.5)
 
 
 def main() -> None:
     frames = charge_frames(SRC)
     n = len(frames)
     assert n == 5, f"cycle run attendu à 5 frames, lu {n}"
+    ordre = ordre_optimal(frames)
+    print("ordre optimal du cycle :", [i + 1 for i in ordre])
+    frames = [frames[i] for i in ordre]
     sheet = []
     for i in range(n):
         sheet.append(frames[i])
