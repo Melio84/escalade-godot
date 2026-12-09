@@ -656,6 +656,16 @@ func _construire_ecran_parametres() -> void:
 			if v else DisplayServer.WINDOW_MODE_WINDOWED))
 	vb.add_child(chk_fs)
 
+	var chk_25d := CheckButton.new()
+	chk_25d.text = "Rendu 2.5D (scène 3D temps réel — appliqué au prochain niveau)"
+	chk_25d.add_theme_font_size_override("font_size", 13)
+	chk_25d.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
+	chk_25d.button_pressed = String(Sauvegarde.options.get("rendu", "2d")) == "25d"
+	chk_25d.toggled.connect(func(v: bool) -> void:
+		Sauvegarde.options["rendu"] = "25d" if v else "2d"
+		Sauvegarde.sauver())
+	vb.add_child(chk_25d)
+
 	var chk_tout2 := CheckButton.new()
 	chk_tout2.text = "Tout déverrouiller (tous les niveaux accessibles)"
 	chk_tout2.add_theme_font_size_override("font_size", 13)
