@@ -125,11 +125,19 @@
   marquées : profil A, silhouette A 1:2, salopette A, écharpe rouge-orangé).
 - ⚠️ NE PAS générer les sprites sans que l'utilisateur ait fait ses choix.
 
+### Note DA (2026-12-08, consignée 2026-12-09)
+- « Aligner les graphismes généraux avec ceux de Jacques » : la DA de
+  référence = le rendu des poses Jacques (peinture douce, palette aube,
+  rim light haute-droite). Guide les lots suivants (tileset, parallaxe,
+  menu, particules).
+
 ### Manques §6 du brief — à traiter dans cet ordre (validé « go manques 1-5 »)
 1. **Sprites joueur animés** — idle, run, jump, fall, dash, hurt, land.
-   Option v1 : animation procédurale (poses + écharpe) avant sprite sheet
-   ComfyUI. GROS MANQUE. ⚠️ BLOQUÉ : en attente du choix du perso par
-   l'utilisateur → voir `docs/PROMPTS-SPRITES-JOUEUR.md` §2.
+   EN COURS (2026-12-09) : poses utilisateur générées et évaluées,
+   pipeline détourage local `tools/detourage_jacques.py` opérationnel,
+   sprite sheets produits dans `assets/sprites/`. Restent : régénérations
+   `falling`+`dash` (utilisateur), ordre du cycle run, intégration Godot.
+   Détails : `docs/PROMPTS-SPRITES-JOUEUR.md` §3 ter.
 2. **Tileset peint plateformes** — repaint/régénération uniforme des tuiles
    existantes (pas de marches visibles, lumière haute-droite).
 3. **Normal/height maps** (Laigter) pour l'éclairage 2D.
@@ -185,3 +193,12 @@
   scénario `--test-bug-selection`) + création `docs/PROMPTS-SPRITES-JOUEUR.md`
   (prompts ComfyUI + choix du perso à faire par l'utilisateur).
   Captures : r9b_selection_organique.png, dbg_fix_voile.png.
+- 2026-12-09 : sprites Jacques — évaluation des poses générées par
+  l'utilisateur (✅ idle/run×5/walk/jump/land/hurt ; ⚠️ falling en dérive de
+  style ; ⏳ dash à refaire) + création du pipeline détourage local
+  `tools/detourage_jacques.py` (fond gris + ombres peintes + halo soleil →
+  RGBA normalisé 96×96) + sprite sheets `assets/sprites/joueur_*.png` +
+  aperçus `captures/jacques_pipeline/`. Recommandation fluidité transmise :
+  rig skeletal 2.5D (méthode Dead Cells) + secondaire procédural (écharpe/
+  cape en verlet) plutôt que plus de frames IA ou interpolation d'images.
+  À faire ensuite : intégration Godot + capture `--demo`.

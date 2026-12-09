@@ -164,10 +164,69 @@ copier dans `tools/` si durable) :
     croquis). 0.70 = compromis insuffisant des deux côtés.
   - CONCLUSION : l'img2img naïf (VAEEncode + KSampler denoise) n'est pas
     concluant pour des sprites multi-poses cohérents.
-- ⏸️ **L'UTILISATEUR prend la main sur le setup img2img** (son propre
-  générateur + prompts de pose) — attendre son retour avant de régénérer.
-  Le fichier d'entrée à utiliser : `ComfyUI-Shared/input/jacques_ref.png`.
+- ✅ **L'UTILISATEUR A GÉNÉRÉ LES POSES LUI-MÊME** (son setup img2img,
+  2026-12-08/09, dans `ComfyUI-Shared/output/`) — voir §3 ter pour l'évaluation.
 - Les poses attendues restent : idle, run ×4-6, jump, fall, dash, hurt, land.
+  - ⏳ **dash** : l'utilisateur le refait (« la génération s'est transformée
+    en run ») — ne PAS en générer un.
+  - ⚠️ **falling** : dérive de style constatée → régénération proposée.
+
+## 3 ter. ÉVALUATION DES POSES UTILISATEUR + PIPELINE DÉTOURAGE (2026-12-09)
+
+### Évaluation des générations (poses utilisateur, 2048² sauf idle 1024²)
+| Pose | Fichier | Verdict |
+|---|---|---|
+| idle | `jacques_idle test_00001_.png` | ✅ Parfait (= référence officielle, palette plus terne que les autres poses — attention au détourage) |
+| run ×5 | `run jacques*.png` | ✅ Identité très cohérente sur les 5 frames, poses lisibles et variées. Ordre dans les fichiers ≠ cycle parfait → boucle à ajuster |
+| walk | `walk jacques.png` | ✅ Bon |
+| jump | `jump jacques.png` | ✅ Excellent (airborne, jambes repliées, bras levés) |
+| land | `land jacques.png` | ✅ Excellent (accroupi + poussière peinte à retirer) |
+| hurt | `hurt jacques.png` | ✅ Bon (style légèrement plus manga, identité acceptable) |
+| falling | `falling jacques.png` | ⚠️ **DÉRIVE DE STYLE** : écharpe rouge vif (au lieu rouge-orangée), cheveux plus pointus, visage plus jeune/manga → **à régénérer** |
+| dash | — | ⏳ L'utilisateur le refait |
+
+### Pipeline de détourage LOCAL (outil : `tools/detourage_jacques.py`)
+Fond gris clair + ombre peinte + halo de soleil → RGBA propre, 100 % local
+(Pillow + numpy + scipy, Python système 3.12 ; PAS le sandbox `run_python`).
+Règles validées par itérations (2026-12-09) :
+1. Fond = `(S<0.14 & V>0.50)` en composantes connexes : reliées au bord OU
+   >1500 px supprimées (fond, ombres, vides fermés entre les membres).
+2. Cœur d'ombre intermédiaire sous les pieds : `(chroma<0.11 & 0.35<V<0.84)`,
+   uniquement dans le bas 20 % du bbox perso (protège les pantalons délavés).
+3. Cœur d'ombre foncé : `(chroma<0.12 & 0.15<V<0.55)`, bas 15 % du bbox
+   (le pantalon est à V<0.15, l'ombre à V≈0.27 — la discrimination marche).
+4. Halo de soleil : `(S<0.26 & V>0.85)` relié au coin haut-droit (seuils
+   serrés obligés : l'idle a une palette terne, un halo « large » aspirait la tête).
+   + passe « filaments » : composantes claires isolées (V moy >0.68) dans la
+   région x>58 %, y<42 % supprimées.
+5. Poussière peinte (land) : `(S<0.55 & chroma<0.22 & V>0.35)`, bas 40 % de l'image.
+6. Bilan : petits composants opaques isolés (<2500 px, sauf le principal)
+   supprimés + petits trous internes (<2000 px) rebouchés.
+7. Normalisation : hauteur 66 px debout (facteurs 0.80/0.72 pour jump/land/
+   falling), pieds sur la baseline y=90, cellules 96×96, centrage horizontal.
+
+Pièges vérifiés à ne pas re-casser :
+- Le chroma absolu (max−min) est plus fiable que la saturation HSV pour les
+  pixels sombres (l'ombre et le pantalon se discriminent mieux au chroma).
+- Bug d'off-by-one déjà commis : les labels `ndimage.label` sont 1-indexés —
+  `tailles[i-1]` ↔ label `i`, pas `tailles[i]` ↔ label `i`.
+- L'idle (1024², palette terne) casse les seuils « larges » : toujours
+  vérifier l'idle EN PREMIER quand on modifie les seuils.
+
+### Produits (2026-12-09)
+- `assets/sprites/source/poses/*.png` — 11 poses détourées normalisées (96×96).
+- `assets/sprites/joueur_{idle,run,walk,jump,land,hurt,falling}.png` — sheets
+  (run = 5 frames).
+- Aperçus hors-repo : `captures/jacques_pipeline/apercu_poses.png`,
+  `apercu_run.gif`, `zoom_land.png`.
+
+### Restant pour lot 1
+- [ ] Régénération `falling` (dérive de style) par l'utilisateur.
+- [ ] Régénération `dash` par l'utilisateur.
+- [ ] Ordre optimal du cycle run (la boucle « pop » entre frame 5 → 1).
+- [ ] Intégration Godot (SpriteFrames + AnimationPlayer) + capture `--demo`.
+- [ ] Crossfades / interpolation légère pour la fluidité (recommandation
+  « rig skeletal + secondaire procédurale » donnée à l'utilisateur 2026-12-09).
 
 ## 4. Vérification avant intégration
 1. Silhouette lisible en 28×44 px (zoom 100 % sur fond du jeu réel).
