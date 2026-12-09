@@ -113,6 +113,7 @@ var _parallaxe: Array = []    # [{node: Node3D, facteur: float}]
 var _mm_parts: MultiMesh      # particules du cerveau (miroir MultiMesh)
 var _mm_motes: MultiMesh      # motes dorées de la porte
 var _nuages: Array = []       # [{node: Node3D, v: float, dy: float}]
+var _forme_crete: float = 0.5 # 0 = dunes douces, 1 = sommets dentelés
 var tps := 0.0
 
 const CAP_PARTS := 400        # capacités MultiMesh (au-delà : troncature)
@@ -338,19 +339,46 @@ func _couche_parallaxe(nom: String, lw: float, lh: float, z: float,
 # superposées, zéro aléa → identique à chaque partie) ----
 
 func _creer_collines(theme: Dictionary) -> void:
+	var style := String(theme.get("style", "roche"))
+	# forme des crêtes selon le thème : dentelées (roche/château) ou
+	# douces en dunes (neige/branche)
+	match style:
+		"roche", "chateau":
+			_forme_crete = 0.8
+		"neige", "branche":
+			_forme_crete = 0.15
+		_:
+			_forme_crete = 0.5
+	var amp_mul := 0.85 if style in ["neige", "branche"] else 1.1
 	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
 	var loin := Utl.hc(theme.get("loin", "#161236"))
 	var pres := Utl.hc(theme.get("pres", "#1f1a4a"))
 	var lw := maxf(float(_cerveau.largeur) / PXU, 96.0) * 2.0 + 160.0
-	_colline("CollineLoin", lw, -12.0, 6.0, 1.7,
+	_colline("CollineLoin", lw, -12.0, 6.0 * amp_mul, 1.7,
 		Utl.melanger(loin, Utl.hc(ciel[2]), 0.4), 0.88, -48.0)
-	_colline("CollinePres", lw, -24.0, 4.5, 9.3,
+	_colline("CollinePres", lw, -24.0, 4.5 * amp_mul, 9.3,
 		Utl.assombrir(pres, 0.25), 0.78, -25.0)
 
+func _vn1d(x: float, g: int) -> float:
+	# bruit de valeur 1D lissé smoothstep
+	var xi := floori(x)
+	var f := x - float(xi)
+	var su := f * f * (3.0 - 2.0 * f)
+	return lerp(_h2(xi, g), _h2(xi + 1, g), su)
+
+func _bruit_1d(x: float, g: float) -> float:
+	# fbm 1D : 3 octaves pondérées, somme ≈ 0..1
+	var gi := int(g)
+	return _vn1d(x, gi) * 0.58 + _vn1d(x * 2.13 + 31.7, gi + 1) * 0.28 \
+		+ _vn1d(x * 4.37 + 71.3, gi + 2) * 0.14
+
 func _h_colline(x: float, amp: float, s: float) -> float:
-	# trois sinusoïdes incommensurables : crêtes organiques reproductibles
-	return amp * (1.25 + sin(x * 0.045 + s) * 0.55 \
-		+ sin(x * 0.017 + s * 2.3) * 0.4 + sin(x * 0.11 + s * 4.1) * 0.12)
+	# crête fbm multi-octaves + ridged piloté par _forme_crete :
+	# sommets organiques reproductibles, sans motif sinusoïdal
+	var n := _bruit_1d(x * 0.035 + s * 7.0, s)
+	var r: float = 1.0 - abs(n * 2.0 - 1.0)
+	var m := lerpf(n, r, _forme_crete)
+	return amp * (0.35 + m * 1.6)
 
 func _colline(nom: String, lw: float, base_y: float, amp: float,
 		s: float, col: Color, facteur: float, z: float) -> void:
