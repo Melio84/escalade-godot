@@ -136,8 +136,9 @@
    INTÉGRÉS DANS GODOT (2026-12-09) : mode sprite par défaut dans
    `scripts/joueur.gd` (AnimatedSprite2D + AnimationPlayer, repli
    procédural conservé), captures idle/run/jump/fall validées en jeu.
-   Restent : régénérations `falling`+`dash` (utilisateur), ordre du cycle
-   run. Détails : `docs/PROMPTS-SPRITES-JOUEUR.md` §3 ter + §3 quater.
+   Restent : régénérations `falling`+`dash` (utilisateur). Cycle run doublé
+   à 10 frames via in-betweenings optical flow (fluidité validée, §3 quater).
+   Détails : `docs/PROMPTS-SPRITES-JOUEUR.md` §3 ter + §3 quater.
 2. **Tileset peint plateformes** — repaint/régénération uniforme des tuiles
    existantes (pas de marches visibles, lumière haute-droite).
 3. **Normal/height maps** (Laigter) pour l'éclairage 2D.

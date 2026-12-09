@@ -252,6 +252,23 @@ Pièges vérifiés à ne pas re-casser :
 - Captures en jeu (`captures/`, gitignoré) validées : idle debout,
   cycle de course, saut, chute — DA, ancre et échelle conformes.
   `land`/`hurt` câblés ; `dash` en attente de la régénération utilisateur.
+- **Fluidité (2026-12-09, séance 2)** : cycle run doublé à 10 frames —
+  `assets/sprites/joueur_run10.png` produit en local (`tools/inbetweens_run.py`,
+  optical flow Farneback + warp bidirectionnel à t=0,5, union des
+  silhouettes = motion blur), midpoint 5→1 inclus pour lisser le « pop »
+  de boucle. Godot priorise ce sheet automatiquement (10 frames @ 20 fps,
+  même boucle de 0,5 s), repli 5 frames @ 10 fps sinon. Comparatif côte à
+  côte : `captures/_comparaison_fluidite.gif`.
+- **Verdict rig skeletal 2D** : à la taille de Jacques (22 px logiques,
+  ~44 px en 1080p), un rig posé sur un **composite peint** (aucune couche
+  séparée) ne ferait que déformer l’art peint sans corriger le pop entre
+  frames — les in-betweenings apportent ~90 % du gain de fluidité pour
+  zéro coût d’art. Un vrai rig exige de découper Jacques en couches
+  (tête / torse / bras ×2 / jambes ×2 / écharpe) : à envisager lot 2+
+  seulement si la fluidité reste insuffisante après in-betweenings.
+- LEÇONS OpenCV 5 : Farneback refuse le float32 (gris 8 bit obligatoire)
+  et levels 5 / winsize 25 déclenchent un assert interne sur du 96×96 →
+  paramètres retenus (0.5, 4, 21, 4, 7, 1.2, 0).
 
 ## 4. Vérification avant intégration
 1. Silhouette lisible en 28×44 px (zoom 100 % sur fond du jeu réel).

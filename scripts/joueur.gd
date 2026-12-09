@@ -110,7 +110,13 @@ func _creer_animations() -> void:
 		sf.remove_animation("default")
 	# (nom, fichier, nb de frames, fps, boucle) — cellules 96×96 alignées horizontalement
 	_ajouter_sheet(sf, "idle", "joueur_idle.png", 1, 4.0, true)
-	_ajouter_sheet(sf, "run", "joueur_run.png", 5, 10.0, true)
+	# run : 10 frames (in-betweenings optical flow — tools/inbetweens_run.py)
+	# si le sheet existe : même durée de boucle (0,5 s) mais le double de
+	# frames → fluidité ; sinon repli sur le cycle peint 5 frames.
+	if ResourceLoader.exists(CHEMIN_SPRITES + "joueur_run10.png"):
+		_ajouter_sheet(sf, "run", "joueur_run10.png", 10, 20.0, true)
+	else:
+		_ajouter_sheet(sf, "run", "joueur_run.png", 5, 10.0, true)
 	_ajouter_sheet(sf, "walk", "joueur_walk.png", 1, 6.0, true)
 	_ajouter_sheet(sf, "jump", "joueur_jump.png", 1, 8.0, true)
 	_ajouter_sheet(sf, "fall", "joueur_falling.png", 1, 8.0, true)
