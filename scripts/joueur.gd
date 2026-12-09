@@ -3,9 +3,10 @@ extends Node2D
 # Joueur — portage fidèle de js/game.js (physique(), bougeAxe())
 # avec les constantes PHYS de js/core.js. Collision AABB pure
 # (aucun nœud physique : même comportement au pixel près).
-# Rendu : capsule lisse dégradée, salopette, mèche, yeux, écharpe
-# en ruban, squash/stretch, traînées de dash (d'après joueurLisse()
-# de rendu_peinture.js — design conservé, jamais de pixel art dur).
+# Rendu : par défaut SPRITE « Jacques » peint (AnimatedSprite2D +
+# AnimationPlayer, sheets assets/sprites/, voir PROMPTS-SPRITES-JOUEUR
+# §3 ter). Repli procédural (rendu_sprites=false) : capsule lisse
+# dégradée, écharpe ruban, squash/stretch, traînées de dash.
 # ============================================================
 
 signal dash_lance(position: Vector2)
@@ -55,12 +56,26 @@ var _tex_calotte: ImageTexture
 var _tex_halo_joueur: ImageTexture
 var _tex_halo_pieds: ImageTexture
 
+# --- rendu SPRITE « Jacques » (lot 1, docs PROMPTS-SPRITES-JOUEUR §3 ter) ---
+# AnimatedSprite2D (SpriteFrames construites en code depuis les sheets
+# 96×96 de assets/sprites/) + AnimationPlayer (flash de dégâts).
+# rendu_sprites=false → capsule procédurale d'origine (repli / test A-B).
+const CHEMIN_SPRITES := "res://assets/sprites/"
+const CELLE := 96             # côté des cellules des sheets
+const HAUTEUR_PERSO := 66.0   # hauteur normalisée des poses détourées
+var rendu_sprites := true
+var _anim: AnimatedSprite2D
+var _anim_player: AnimationPlayer
+var _land_t := 0.0            # minuteur de la pose « land » (one-shot)
+var _etait_mort := false      # anti-re-déclenchement du flash de dégâts
+
 func configurer(p_solides: Array, p_piques: Array, p_hauteur: float, p_sortie: Rect2) -> void:
 	solides = p_solides
 	piques = p_piques
 	hauteur_niveau = p_hauteur
 	sortie = p_sortie
 	_creer_textures()
+	_creer_animations()
 
 func _creer_textures() -> void:
 	var sk: Dictionary = Donnees.skin_actif()
@@ -82,6 +97,113 @@ func _creer_textures() -> void:
 
 var _halo_col := Color(1, 1, 1)
 
+# ============================================================
+# Animations sprite « Jacques » — SpriteFrames en code + AnimationPlayer
+# ============================================================
+
+func _creer_animations() -> void:
+	if not ResourceLoader.exists(CHEMIN_SPRITES + "joueur_idle.png"):
+		rendu_sprites = false   # sheets absents → repli procédural
+		return
+	var sf := SpriteFrames.new()
+	if sf.has_animation("default"):
+		sf.remove_animation("default")
+	# (nom, fichier, nb de frames, fps, boucle) — cellules 96×96 alignées horizontalement
+	_ajouter_sheet(sf, "idle", "joueur_idle.png", 1, 4.0, true)
+	_ajouter_sheet(sf, "run", "joueur_run.png", 5, 10.0, true)
+	_ajouter_sheet(sf, "walk", "joueur_walk.png", 1, 6.0, true)
+	_ajouter_sheet(sf, "jump", "joueur_jump.png", 1, 8.0, true)
+	_ajouter_sheet(sf, "fall", "joueur_falling.png", 1, 8.0, true)
+	_ajouter_sheet(sf, "land", "joueur_land.png", 1, 8.0, false)
+	_ajouter_sheet(sf, "hurt", "joueur_hurt.png", 1, 8.0, false)
+	# dash : sheet en cours de régénération → animation absente, repli sur « jump »
+	_ajouter_sheet(sf, "dash", "joueur_dash.png", 1, 12.0, true)
+
+	_anim = AnimatedSprite2D.new()
+	_anim.name = "SpriteJacques"
+	_anim.sprite_frames = sf
+	# ancre = pieds : la baseline (y=90) est 42 px sous le centre de la
+	# cellule 96 → offset négatif pour la poser sur l'origine du nœud
+	_anim.offset = Vector2(0.0, CELLE * 0.5 - 90.0)
+	add_child(_anim)
+
+	# AnimationPlayer : flash de dégâts (modulate uniquement — le transform
+	# reste piloté par _process pour éviter tout conflit de pistes)
+	_anim_player = AnimationPlayer.new()
+	_anim_player.name = "AnimJoueur"
+	add_child(_anim_player)
+	var lib := AnimationLibrary.new()
+	var an := Animation.new()
+	an.length = 0.45
+	var tr := an.add_track(Animation.TYPE_VALUE)
+	an.track_set_path(tr, NodePath("SpriteJacques:modulate"))
+	an.track_insert_key(tr, 0.0, Color(2.4, 2.4, 2.4, 1.0))
+	an.track_insert_key(tr, 0.10, Color(1.0, 0.35, 0.40, 1.0))
+	an.track_insert_key(tr, 0.45, Color(1.0, 1.0, 1.0, 1.0))
+	lib.add_animation("degats", an)
+	_anim_player.add_animation_library("", lib)
+
+func _ajouter_sheet(sf: SpriteFrames, nom: String, fichier: String,
+		nb_frames: int, fps: float, boucle: bool) -> void:
+	var chemin := CHEMIN_SPRITES + fichier
+	if not ResourceLoader.exists(chemin):
+		push_warning("Escalade : sheet manquant — " + chemin)
+		return
+	var tex := load(chemin) as Texture2D
+	sf.add_animation(nom)
+	sf.set_animation_loop(nom, boucle)
+	sf.set_animation_speed(nom, fps)
+	for i in nb_frames:
+		var a := AtlasTexture.new()
+		a.atlas = tex
+		a.region = Rect2(i * CELLE, 0.0, CELLE, CELLE)
+		sf.add_frame(nom, a)
+
+func _process(delta: float) -> void:
+	if not rendu_sprites or _anim == null:
+		return
+	if _land_t > 0.0:
+		_land_t -= delta
+	# flash de dégâts : joué une seule fois au passage en état « mort »
+	if mort and not _etait_mort:
+		_etait_mort = true
+		if _anim_player != null and _anim_player.has_animation("degats"):
+			_anim_player.play("degats")
+	elif not mort:
+		_etait_mort = false
+	var nom := _animation_courante()
+	if _anim.animation != nom:
+		_anim.play(nom)
+	_anim.flip_h = face < 0
+	# même transformation que le corps procédural : ancre aux pieds,
+	# inclinaison + squash/stretch, échelle sprite 66 px → hauteur logique
+	var s := Donnees.ph / HAUTEUR_PERSO
+	var tilt := 0.0
+	if etat == "dash":
+		tilt = dash_dx * 0.14
+	elif au_sol:
+		if abs(vx) > 40.0:
+			tilt = face * 0.08
+	else:
+		tilt = clampf(vx * 0.00012, -0.1, 0.1)
+	_anim.transform = Transform2D(tilt, Vector2(x + Donnees.pw * 0.5, y + Donnees.ph)) \
+		.scaled_local(Vector2(squash_x * s, squash_y * s))
+
+func _animation_courante() -> String:
+	if mort:
+		return "hurt"
+	if _land_t > 0.0:
+		return "land"
+	if etat == "dash":
+		if _anim.sprite_frames.has_animation("dash"):
+			return "dash"
+		return "jump"    # sheet dash pas encore régénéré
+	if not au_sol:
+		return "jump" if vy < 0.0 else "fall"
+	if abs(vx) > 30.0:
+		return "run"
+	return "idle"
+
 func reinitialiser(px: float, py: float) -> void:
 	x = px
 	y = py
@@ -100,6 +222,10 @@ func reinitialiser(px: float, py: float) -> void:
 	t_cut = false
 	au_sol = false
 	queue_redraw()
+	_land_t = 0.0
+	_etait_mort = false
+	if _anim != null:
+		_anim.modulate = Color(1, 1, 1)
 
 # ---- collisions AABB (portage de bougeAxe) ----
 
@@ -316,6 +442,7 @@ func pas_simulation(dt: float) -> void:
 			if not etait_au_sol:
 				squash_x = 1.35
 				squash_y = 0.65
+				_land_t = 0.16   # pose « land » peinte pendant un quart de seconde
 				atterrissage_effectue.emit(
 					Vector2(x + Donnees.pw * 0.5, y + Donnees.ph), vy_avant, vx)
 	if au_sol:
@@ -376,6 +503,12 @@ func _draw() -> void:
 	draw_texture_rect(_tex_halo_joueur,
 		Rect2(cx - 30.0, y + Donnees.ph * 0.5 - 30.0, 60, 60), false,
 		Color(_halo_col.r, _halo_col.g, _halo_col.b, 0.10))
+
+	if rendu_sprites and _anim != null:
+		# Jacques peint : l'AnimatedSprite2D (enfant) remplace tout le corps
+		# procédural ; on ne conserve que les effets (traînées, halo dash).
+		_dessiner_effets()
+		return
 
 	# inclinaison (dash / course / air) + squash/stretch autour des pieds
 	var tilt := 0.0
@@ -450,6 +583,13 @@ func _draw() -> void:
 			var ep := 5.0 - (float(i) / float(scarf.size())) * 3.2
 			draw_line(a, b, col_echarpe, ep, true)
 
+	_dessiner_effets()
+
+
+# Effets conservés dans les DEUX modes de rendu (sprite et procédural) :
+# traînées de dash + halo « dash prêt » sous les pieds.
+func _dessiner_effets() -> void:
+	var cx := x + Donnees.pw * 0.5
 	# traînées de dash : afterimages du corps (silhouettes douces qui
 	# s'estompent) + filets de lumière étirés — plus de lignes dures
 	if etat == "dash":

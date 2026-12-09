@@ -224,9 +224,34 @@ Pièges vérifiés à ne pas re-casser :
 - [ ] Régénération `falling` (dérive de style) par l'utilisateur.
 - [ ] Régénération `dash` par l'utilisateur.
 - [ ] Ordre optimal du cycle run (la boucle « pop » entre frame 5 → 1).
-- [ ] Intégration Godot (SpriteFrames + AnimationPlayer) + capture `--demo`.
+- [x] Intégration Godot (SpriteFrames + AnimationPlayer) + captures en jeu
+  (2026-12-09 — voir §3 quater).
 - [ ] Crossfades / interpolation légère pour la fluidité (recommandation
   « rig skeletal + secondaire procédurale » donnée à l'utilisateur 2026-12-09).
+
+### §3 quater. INTÉGRATION GODOT (2026-12-09)
+- `scripts/joueur.gd` : mode sprite par défaut (`rendu_sprites := true`).
+  `AnimatedSprite2D` « SpriteJacques » avec `SpriteFrames` construites en
+  code (AtlasTexture sur cellules 96×96) + `AnimationPlayer` « AnimJoueur »
+  avec un one-shot « degats » (flash modulate blanc→rouge à la mort).
+- Machine à états (`_animation_courante`) : mort→`hurt`, atterrissage→
+  `land` (one-shot 0,16 s), dash→`dash` (repli `jump` si le sheet est
+  absent), air→`jump`/`fall`, sol avec |vx|>30→`run`, sinon `idle`.
+  `flip_h` selon le regard. Transform identique au corps procédural :
+  ancre aux pieds + inclinaison + squash/stretch, échelle 66 px sprite →
+  22 px logiques (`HAUTEUR_PERSO`).
+- Ancre pieds : baseline y=90 → `offset = (0, 48−90)`. LEÇON : il n'existe
+  PAS de propriété `sprite_center` sur AnimatedSprite2D en Godot 4.7
+  (utiliser `offset` + `centered`).
+- Repli procédural conservé (`rendu_sprites = false`) ; effets communs aux
+  deux modes extraits dans `_dessiner_effets()` (traînées de dash, halo
+  « dash prêt »). Sheets absents au démarrage → repli automatique.
+- ⚠️ LEÇON pipeline : un PNG ajouté hors Godot doit être importé avant le
+  premier lancement : `godot --headless --path . --import` (sinon
+  `ResourceLoader.exists` = false → repli procédural silencieux).
+- Captures en jeu (`captures/`, gitignoré) validées : idle debout,
+  cycle de course, saut, chute — DA, ancre et échelle conformes.
+  `land`/`hurt` câblés ; `dash` en attente de la régénération utilisateur.
 
 ## 4. Vérification avant intégration
 1. Silhouette lisible en 28×44 px (zoom 100 % sur fond du jeu réel).

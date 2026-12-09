@@ -133,11 +133,11 @@
 
 ### Manques §6 du brief — à traiter dans cet ordre (validé « go manques 1-5 »)
 1. **Sprites joueur animés** — idle, run, jump, fall, dash, hurt, land.
-   EN COURS (2026-12-09) : poses utilisateur générées et évaluées,
-   pipeline détourage local `tools/detourage_jacques.py` opérationnel,
-   sprite sheets produits dans `assets/sprites/`. Restent : régénérations
-   `falling`+`dash` (utilisateur), ordre du cycle run, intégration Godot.
-   Détails : `docs/PROMPTS-SPRITES-JOUEUR.md` §3 ter.
+   INTÉGRÉS DANS GODOT (2026-12-09) : mode sprite par défaut dans
+   `scripts/joueur.gd` (AnimatedSprite2D + AnimationPlayer, repli
+   procédural conservé), captures idle/run/jump/fall validées en jeu.
+   Restent : régénérations `falling`+`dash` (utilisateur), ordre du cycle
+   run. Détails : `docs/PROMPTS-SPRITES-JOUEUR.md` §3 ter + §3 quater.
 2. **Tileset peint plateformes** — repaint/régénération uniforme des tuiles
    existantes (pas de marches visibles, lumière haute-droite).
 3. **Normal/height maps** (Laigter) pour l'éclairage 2D.
