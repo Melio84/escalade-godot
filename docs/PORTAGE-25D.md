@@ -69,6 +69,9 @@ silhouettées déterministes (3 sinusoïdes incommensurables).
 | Rim light | Phase 6a : 2ᵉ DirectionalLight3D froide sans ombres melangeant ciel du thème + bleu pâle |
 | Arrière-plans | Phase 6b : crêtes fbm 1D multi-octaves + ridged piloté par thème (`_forme_crete` : dentelé roche/château, dunes neige/branche) |
 | Météo | Phase 6c : MultiMesh 220 instances par thème — neige (givre), pluie en gouttes (orage), feuilles (tige), poussière (grotte) ; chute + wrap boîte caméra |
+| Arête peinte | Phase 7a : profil de crête lissé partagé (roche + ruban `_creer_lisere`) : ligne d'horizon continue à la place des marches Rect2 |
+| Poussière | Phase 7b : pouffs MultiMesh facon Rayman — foulées, atterrissage, dash ; alpha `(1-t)²` |
+| Atmosphère | Phase 7c : rayons de soleil obliques additifs + bandes de brume horizontales |
 
 ## Performances
 
@@ -94,3 +97,14 @@ silhouettées déterministes (3 sinusoïdes incommensurables).
   blocs tant qu'il manque.
 - Évolutions possibles : vertex displacement sur les branches,
   billboard GPU pour la météo si densité augmentée, reflets glace.
+
+## Note DA « Rayman Legends Retold »
+
+Retold (2026, Snowdrop) = 3D intégrale PBR + 7 000 animations
+keyframées + volumétriques : hors de portée d'un pipeline
+procédural gl_compatibility. Ce que le portage 2.5D en reprend :
+profondeur peinte en couches (parallaxe, brume, rayons), éclairage
+dynamique chaud/froid (soleil rasant + rim), silhouettes lisses et
+organiques, secondary motion (écharpe, squash, tilt), poussière
+d'impact et météo — le tout à 60 fps avec la simulation 120 Hz du
+cerveau miroitée chaque frame.
