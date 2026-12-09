@@ -62,6 +62,13 @@ silhouettées déterministes (3 sinusoïdes incommensurables).
 | Porte | Pilier de lumière texturé procéduralement + OmniLight + motes montantes |
 | Joueur | Rig blocs : jambes pendule `sin(tps*16)`, corps capsule + salopette, tête + calotte + mèche, yeux à clignement lent, chapeau si skin, écharpe ruban 8 segments (traînée `scarf[]`), afterimages de dash, squash/étirement repris tels quels, mort = rotation + fondu |
 | Particules | MultiMesh miroir de `parts[]` (poussière, étincelles, pouff d'atterrissage), même courbe d'alpha `(1-t)²` |
+| Carte sprite | Phase 5a : les sheets peints de Jacques sont rejoués sur un quad 96×96 en miroir de l'`AnimatedSprite2D` du cerveau (rebond, squash, frames) |
+| Roche organique | Phases 5b/5c : texture roche procédurale (bruit valeur 3 octaves tuilable + normales Sobel) sur maillage SurfaceTool ; décalage de sommet **continu en position monde** (`_dep_roche`) pour épouser les colonnes du cerveau sans trous ; winding avant `[cen, b, a]` (gl_compat dérive les normales du winding) |
+| Végétation | Phase 6a : miroir 3D du Fond 2D — touffes le long des arêtes, lames en cônes 3 faces en MultiMesh, couleurs vert_prof/vert_lum |
+| Nuages | Phase 6a : 7 quads halo dérivants à z=-20 (devant CollinePres pour échapper au brouillard), wrap autour caméra |
+| Rim light | Phase 6a : 2ᵉ DirectionalLight3D froide sans ombres melangeant ciel du thème + bleu pâle |
+| Arrière-plans | Phase 6b : crêtes fbm 1D multi-octaves + ridged piloté par thème (`_forme_crete` : dentelé roche/château, dunes neige/branche) |
+| Météo | Phase 6c : MultiMesh 220 instances par thème — neige (givre), pluie en gouttes (orage), feuilles (tige), poussière (grotte) ; chute + wrap boîte caméra |
 
 ## Performances
 
@@ -80,6 +87,10 @@ silhouettées déterministes (3 sinusoïdes incommensurables).
   pas nécessaire.
 - Pas de post-process (Bloom/DoF) : gl_compatibility les supporte
   mal ; les halos texturés remplissent ce rôle.
-- Possibles évolutions : ombres portées du joueur sur les toits
-  (déjà activées), vertex displacement sur les branches, neige
-  ambient en MultiMesh sur les thèmes `neige`/`givre`.
+- `abs()` et variantes renvoient un Variant non inférable : toujours
+  annoter `var x: float =` sous warnings-as-errors.
+- Le sheet `assets/sprites/joueur_dash.png` reste absent (warning au
+  démarrage, pré-existant) ; la carte sprite 5a retombe sur le rig
+  blocs tant qu'il manque.
+- Évolutions possibles : vertex displacement sur les branches,
+  billboard GPU pour la météo si densité augmentée, reflets glace.
