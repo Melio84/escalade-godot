@@ -203,3 +203,16 @@
   rig skeletal 2.5D (méthode Dead Cells) + secondaire procédural (écharpe/
   cape en verlet) plutôt que plus de frames IA ou interpolation d'images.
   À faire ensuite : intégration Godot + capture `--demo`.
+- 2026-12-09→10 : mission DA — première itération REJETÉE par
+  l'utilisateur puis entièrement effacée (4 commits DA retirés, HEAD
+  restauré à `bb07e44`, DemoDA/assets/bible/captures supprimés,
+  journaux restaurés). Référence confirmée : **Rayman Legends RETOLD
+  (2026, Snowdrop)** pour le RENDU et L'ANIMATION uniquement — univers
+  dark/magic/humour, palette et niveaux de détails conservés. Outils
+  installés et vérifiés : FFmpeg 9.1 (winget), Krita 5.3.5 portable
+  (workspace `outils/` ; winget KDE.Krita bloqué UAC 0x800704c7),
+  Sculta 0.4.6 (npm `sculta-3d`, CLI + MCP). Brief complet, prompt v2
+  ajusté et inventaire des skills : `docs/PROMPT-DA-2026-RENDU.md`
+  (NON commité — l'utilisateur décide). Prochaine session : démarrer
+  par §6 de ce document, confirmer les questions ouvertes AVANT
+  production.

@@ -7,3 +7,6 @@ nul
 
 # captures de développement (grosses images, non versionnées)
 captures/
+
+# cache Python des outils Pillow
+tools/__pycache__/
