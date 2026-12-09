@@ -397,6 +397,18 @@ func _creer_terrains(theme: Dictionary) -> void:
 	var mat_corps := _mat(col_corps, rough)
 	var mat_bord := _mat(col_bord, 0.7)
 	var mat_glace := _mat(Color("#9fd8f0"), 0.15, 0.08)
+	# matériau partagé des roches organiques (couleurs par sommet = AO,
+	# UV baking monde/4 → densité constante, un seul matériau par niveau)
+	var mat_org: StandardMaterial3D = null
+	if textured:
+		# pas de normal_mapping : maillage SurfaceTool sans tangentes
+		# (le noir d'écran de la 5c venait de là) ; le relief vient de
+		# l'albedo bruit × couleurs par sommet (AO)
+		mat_org = mat_corps.duplicate() as StandardMaterial3D
+		mat_org.albedo_texture = tex_roche["albedo"]
+		mat_org.vertex_color_use_as_albedo = true
+		mat_org.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var col_org_bas := Utl.assombrir(col_corps, 0.5)
 	for s in _cerveau.solides:
 		var r: Rect2 = s["r"]
 		var glace := bool(s.get("glace", false))
@@ -404,38 +416,145 @@ func _creer_terrains(theme: Dictionary) -> void:
 		var profondeur := 2.0
 		var z := 0.0
 		if org:
-			# colonnes organiques : épaisseur jitterée (déterministe)
-			# → silhouette de roche irrégulière sans toucher aux hitboxes
-			var h := Utl.hachoir(r.position.x * 0.173 + r.position.y * 0.311)
-			profondeur = 1.6 + h * 1.4
-			z = (h - 0.5) * 0.5
+			# profondeur/z CONTINUS en x monde : le cerveau découpe le
+			# sol en fines colonnes ; une valeur par colonne créerait
+			# des marches visibles entre colonnes voisines
+			var xc := (r.position.x + r.size.x * 0.5) / PXU
+			profondeur = 2.2 + 0.6 * sin(xc * 0.21)
+			z = 0.10 * sin(xc * 0.35 + 1.7)
 		var mi := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(r.size.x / PXU, r.size.y / PXU, profondeur)
-		mi.mesh = box
-		# face avant affleurante à z=0 : le joueur (z=Z_JOUEUR) marche
-		# DEVANT la roche, jamais occulté par une colonne adjacente
-		mi.position = Vector3((r.position.x + r.size.x * 0.5) / PXU,
-			-(r.position.y + r.size.y * 0.5) / PXU, z - profondeur * 0.5)
-		var mcorps: StandardMaterial3D = mat_corps
-		if textured and not glace:
-			mcorps = mat_corps.duplicate() as StandardMaterial3D
-			mcorps.albedo_texture = tex_roche["albedo"]
-			mcorps.normal_enabled = true
-			mcorps.normal_texture = tex_roche["normales"]
-			mcorps.normal_scale = 0.55
-			mcorps.uv1_scale = Vector3(maxf(r.size.x / 4.0, 1.0),
-				maxf(r.size.y / 4.0, 1.0), 1.0)
-		mi.material_override = mat_glace if glace else mcorps
+		var organique := textured and not glace
+		if organique:
+			# silhouette rocheuse déterministe (bords jitters vers
+			# l'intérieur uniquement → la surface praticable du Rect2
+			# reste lisible) ; cap avant + jupe latérale, UV monde
+			mi.mesh = _maillage_roche(r, profondeur, col_corps, col_org_bas)
+			mi.position = Vector3(0.0, 0.0, z)
+			mi.material_override = mat_org
+		else:
+			var box := BoxMesh.new()
+			box.size = Vector3(r.size.x / PXU, r.size.y / PXU, profondeur)
+			mi.mesh = box
+			# face avant affleurante à z=0 : le joueur (z=Z_JOUEUR)
+			# marche DEVANT la roche, jamais occulté
+			mi.position = Vector3((r.position.x + r.size.x * 0.5) / PXU,
+				-(r.position.y + r.size.y * 0.5) / PXU, z - profondeur * 0.5)
+			mi.material_override = mat_corps
 		racine.add_child(mi)
 		# liseré supérieur clair : la surface praticable se lit d'un coup d'œil
 		var trim := MeshInstance3D.new()
 		var tb := BoxMesh.new()
-		tb.size = Vector3(r.size.x / PXU + 0.04, 0.16, profondeur + 0.08)
+		# hauteur 0.36 : couvre le jitter vertical du champ (≤ 0.30)
+		tb.size = Vector3(r.size.x / PXU + 0.04, 0.36, profondeur + 0.08)
 		trim.mesh = tb
-		trim.position = mi.position + Vector3(0.0, r.size.y / PXU * 0.5 - 0.06, 0.0)
+		# position absolue (indépendante du repère du mesh organique)
+		trim.position = Vector3((r.position.x + r.size.x * 0.5) / PXU,
+			-r.position.y / PXU - 0.15, z)
 		trim.material_override = mat_glace if glace else mat_bord
+		# le liseré est devant la roche (z+) : avec le soleil rasant il
+		# projeterait une bande d'ombre de ~2 u sur le cap avant
+		trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		racine.add_child(trim)
+
+# ---- roche organique : maillage déterministe d'un Rect2 ----
+# Cap avant triangulé en éventail (normales +Z explicites) + jupe
+# latérale vers -Z (normales outward) ; UV = monde/4 (densité
+# constante) ; couleurs par sommet = dégradé AO vers le bas.
+# IMPORTANT : le cerveau découpe le sol en fines colonnes (~17 px) ;
+# un jitter PAR RECT ouvrirait des trous entre colonnes voisines.
+# La silhouette utilise donc un champ de déplacement D(p) qui ne
+# dépend QUE de la position monde : les bords partagés subissent le
+# même déplacement → zéro trou ; bruit lissé (smoothstep) → pas de
+# zigzag, l'éventail reste sain.
+
+func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
+		col_bas: Color) -> ArrayMesh:
+	var x0 := r.position.x / PXU
+	var x1 := r.end.x / PXU
+	var yt := -r.position.y / PXU
+	var yb := -r.end.y / PXU
+	var lh := yt - yb
+	var pas := 0.5
+	var pts: Array = []
+	_bord(pts, Vector2(x0, yb), Vector2(x1, yb), pas)
+	_bord(pts, Vector2(x1, yb), Vector2(x1, yt), pas)
+	_bord(pts, Vector2(x1, yt), Vector2(x0, yt), pas)
+	_bord(pts, Vector2(x0, yt), Vector2(x0, yb), pas)
+	var cen := Vector2((x0 + x1) * 0.5, (yt + yb) * 0.5)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# cap avant (éventail depuis le centroïde)
+	for i in pts.size():
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % pts.size()]
+		for p in [cen, b, a]:  # winding inversé : gl_compat dérive la normale du winding
+			var pv: Vector2 = p
+			st.set_normal(Vector3(0.0, 0.0, 1.0))
+			st.set_uv(Vector2(pv.x / 4.0, pv.y / 4.0))
+			st.set_color(_col_roche(pv.y, yt, lh, col_haut, col_bas))
+			st.add_vertex(Vector3(pv.x, pv.y, 0.0))
+	# jupe latérale (triangles indépendants, normales outward)
+	var dz := Vector3(0.0, 0.0, -profondeur)
+	var npts := pts.size()
+	for i in npts:
+		var pa: Vector2 = pts[i]
+		var pb: Vector2 = pts[(i + 1) % npts]
+		var a3 := Vector3(pa.x, pa.y, 0.0)
+		var b3 := Vector3(pb.x, pb.y, 0.0)
+		var nrm: Vector3 = dz.cross(b3 - a3).normalized()
+		var tri: Array = [a3, a3 + dz, b3, b3, a3 + dz, b3 + dz]
+		for tv in tri:
+			var p3: Vector3 = tv
+			st.set_normal(nrm)
+			st.set_uv(Vector2(p3.x / 4.0, p3.y / 4.0))
+			st.set_color(_col_roche(p3.y, yt, lh, col_haut, col_bas))
+			st.add_vertex(p3)
+	return st.commit()
+
+func _bord(pts: Array, a: Vector2, b: Vector2, pas: float) -> void:
+	var lg := a.distance_to(b)
+	var n := maxi(2, int(lg / pas))
+	for i in n:
+		var t := float(i) / float(n)
+		var p: Vector2 = a.lerp(b, t)
+		pts.append(p + _dep_roche(p))
+
+# Champ de déplacement continu : même position → même déplacement,
+# quelle que soit la colonne dont le point provient. Horizontal
+# ±0.22 (côtés organiques), vertical vers le BAS uniquement
+# [-0.30, 0] : le sommet praticable reste couvert par le liseré.
+func _dep_roche(p: Vector2) -> Vector2:
+	var nx := (_bruit_lisse(p, 3.1) - 0.5) * 0.44
+	var ny := -_bruit_lisse(p, 7.7) * 0.30
+	return Vector2(nx, ny)
+
+func _bruit_lisse(p: Vector2, g: float) -> float:
+	# bruit de valeur : lissage smoothstep, 2 octaves → ondulations
+	# organiques sans zigzag (l'éventail du cap ne se recoque pas)
+	var v := _bruit_cellule(p * 0.55 + Vector2(g * 17.0, g * 29.0)) * 0.65
+	v += _bruit_cellule(p * 1.3 + Vector2(g * 17.0 + 43.0,
+			g * 29.0 + 11.0)) * 0.29
+	return v / 0.94
+
+func _bruit_cellule(q: Vector2) -> float:
+	var ci := Vector2i(floori(q.x), floori(q.y))
+	var f := q - Vector2(ci)
+	var su := f.x * f.x * (3.0 - 2.0 * f.x)
+	var sv := f.y * f.y * (3.0 - 2.0 * f.y)
+	var a := _h2(ci.x, ci.y)
+	var b := _h2(ci.x + 1, ci.y)
+	var c := _h2(ci.x, ci.y + 1)
+	var dd := _h2(ci.x + 1, ci.y + 1)
+	return lerp(lerp(a, b, su), lerp(c, dd, su), sv)
+
+func _h2(ix: int, iy: int) -> float:
+	var n: int = ix * 374761393 + iy * 668265263
+	n = ((n ^ (n >> 13)) * 1274126177) & 0x7fffffff
+	return float(n & 0xffff) / 65535.0
+
+func _col_roche(y: float, yt: float, lh: float, ch: Color, cb: Color) -> Color:
+	var t: float = clampf((yt - y) / maxf(lh, 0.01), 0.0, 1.0)
+	return ch.lerp(cb, t * 0.55)
 
 # ---- piques : rangées de cônes sombres (danger lisible) ----
 
