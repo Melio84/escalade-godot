@@ -110,7 +110,12 @@ var _joueur3d: Node           # joueur_3d.gd — rig Jacques bloqué-assemblé
 var _haricots3d: Array = []   # [{node: Node3D, donnee: Dictionary, pris_t: float}]
 var _piques3d: Array = []     # [{nodes: Array, coupe: String}]
 var _parallaxe: Array = []    # [{node: Node3D, facteur: float}]
+var _mm_parts: MultiMesh      # particules du cerveau (miroir MultiMesh)
+var _mm_motes: MultiMesh      # motes dorées de la porte
 var tps := 0.0
+
+const CAP_PARTS := 400        # capacités MultiMesh (au-delà : troncature)
+const CAP_MOTES := 96
 
 func _ready() -> void:
 	# ---- cerveau caché : toute la simulation 2D continue ----
@@ -181,6 +186,8 @@ func _process(_delta: float) -> void:
 	_cam3d.position = Vector3(c.x / PXU, -c.y / PXU, Z_CAM)
 	_maj_joueur(_delta)
 	_maj_haricots(_delta)
+	_maj_piques()
+	_maj_particules3d()
 	_maj_parallaxe()
 
 func _maj_parallaxe() -> void:
@@ -209,10 +216,12 @@ func _construire_monde() -> void:
 	var theme: Dictionary = _cerveau.theme
 	_creer_ambiance(theme)
 	_creer_parallaxe(theme)
+	_creer_collines(theme)
 	_creer_terrains(theme)
 	_creer_piques()
 	_creer_haricots()
 	_creer_porte(theme)
+	_creer_particules()
 	_creer_joueur()
 
 # ---- matériau standard cacheable ----
@@ -260,6 +269,15 @@ func _creer_ambiance(theme: Dictionary) -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.85
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# brume de profondeur (mode profondeur) : le plan de jeu (≈10 u)
+	# reste net, la parallaxe lointaine se noie dans la couleur du ciel
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Utl.melanger(prof, Utl.hc(ciel[2]), 0.45)
+	env.fog_depth_begin = 22.0
+	env.fog_depth_end = 85.0
+	env.fog_depth_curve = 1.4
+	env.fog_sky_affect = 0.3
 	var we := WorldEnvironment.new()
 	we.name = "Ambiance"
 	we.environment = env
@@ -300,6 +318,52 @@ func _couche_parallaxe(nom: String, lw: float, lh: float, z: float,
 	_monde.add_child(mi)
 	_parallaxe.append({"node": mi, "facteur": facteur})
 
+# ---- collines de parallaxe : silhouettes déterministes (sommides
+# superposées, zéro aléa → identique à chaque partie) ----
+
+func _creer_collines(theme: Dictionary) -> void:
+	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
+	var loin := Utl.hc(theme.get("loin", "#161236"))
+	var pres := Utl.hc(theme.get("pres", "#1f1a4a"))
+	var lw := maxf(float(_cerveau.largeur) / PXU, 96.0) * 2.0 + 160.0
+	_colline("CollineLoin", lw, -12.0, 6.0, 1.7,
+		Utl.melanger(loin, Utl.hc(ciel[2]), 0.4), 0.88, -48.0)
+	_colline("CollinePres", lw, -24.0, 4.5, 9.3,
+		Utl.assombrir(pres, 0.25), 0.78, -25.0)
+
+func _h_colline(x: float, amp: float, s: float) -> float:
+	# trois sinusoïdes incommensurables : crêtes organiques reproductibles
+	return amp * (1.25 + sin(x * 0.045 + s) * 0.55 \
+		+ sin(x * 0.017 + s * 2.3) * 0.4 + sin(x * 0.11 + s * 4.1) * 0.12)
+
+func _colline(nom: String, lw: float, base_y: float, amp: float,
+		s: float, col: Color, facteur: float, z: float) -> void:
+	# une colonne MultiMesh par pas de 2 u : silhouette en escalier
+	# imperceptible, coût nul, fiable sous gl_compatibility
+	var pas := 2.0
+	var n := int(lw / pas)
+	var box := BoxMesh.new()
+	box.size = Vector3(pas, 1.0, 1.0)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = box
+	mm.instance_count = n
+	var mi := MultiMeshInstance3D.new()
+	mi.name = nom
+	mi.multimesh = mm
+	mi.material_override = _mat_unshade(null, col)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(0.0, 0.0, z)
+	_monde.add_child(mi)
+	for i in n:
+		var x: float = -lw * 0.5 + (float(i) + 0.5) * pas
+		var h := _h_colline(x, amp, s)
+		var top := base_y + h
+		var bot := base_y - 80.0
+		var tr := Transform3D(Basis(), Vector3(x, (top + bot) * 0.5, 0.0))
+		mm.set_instance_transform(i, tr.scaled_local(Vector3(1.0, top - bot, 1.0)))
+	_parallaxe.append({"node": mi, "facteur": facteur})
+
 # ---- terrains : chaque solide Rect2 → boîte 3D + liseré supérieur ----
 
 func _creer_terrains(theme: Dictionary) -> void:
@@ -319,6 +383,9 @@ func _creer_terrains(theme: Dictionary) -> void:
 			rough = 0.6
 		"branche":
 			rough = 0.85
+	match style:
+		"chateau":
+			rough = 0.88
 	var mat_corps := _mat(col_corps, rough)
 	var mat_bord := _mat(col_bord, 0.7)
 	var mat_glace := _mat(Color("#9fd8f0"), 0.15, 0.08)
@@ -338,8 +405,10 @@ func _creer_terrains(theme: Dictionary) -> void:
 		var box := BoxMesh.new()
 		box.size = Vector3(r.size.x / PXU, r.size.y / PXU, profondeur)
 		mi.mesh = box
+		# face avant affleurante à z=0 : le joueur (z=Z_JOUEUR) marche
+		# DEVANT la roche, jamais occulté par une colonne adjacente
 		mi.position = Vector3((r.position.x + r.size.x * 0.5) / PXU,
-			-(r.position.y + r.size.y * 0.5) / PXU, z)
+			-(r.position.y + r.size.y * 0.5) / PXU, z - profondeur * 0.5)
 		mi.material_override = mat_glace if glace else mat_corps
 		racine.add_child(mi)
 		# liseré supérieur clair : la surface praticable se lit d'un coup d'œil
@@ -406,7 +475,8 @@ func _creer_haricots() -> void:
 		halo.material_override = mat_halo
 		halo.position = Vector3(0.0, 0.0, -0.3)
 		noeud.add_child(halo)
-		_haricots3d.append({"node": noeud, "donnee": h, "pris_t": -1.0})
+		_haricots3d.append({"node": noeud, "donnee": h, "pris_t": -1.0,
+			"halo": halo})
 
 func _maj_haricots(delta: float) -> void:
 	for h in _haricots3d:
@@ -427,6 +497,10 @@ func _maj_haricots(delta: float) -> void:
 		var flot := sin(tps * 2.0 + float(d["phase"])) * 3.0
 		noeud.position = _pos3d(Vector2(pos.x, pos.y + flot), Z_JOUEUR)
 		noeud.rotation.z = -0.35 + sin(tps * 1.1 + float(d["phase"])) * 0.22
+		# pulsation du halo (respiration douce, déphasée par haricot)
+		var pul := 1.0 + sin(tps * 3.0 + float(d["phase"])) * 0.14
+		var halo: MeshInstance3D = h["halo"]
+		halo.scale = Vector3(pul, pul, 1.0)
 
 # ---- porte de lumière (sortie) ----
 
@@ -457,6 +531,86 @@ func _creer_porte(theme: Dictionary) -> void:
 	racine.add_child(lum)
 
 # ---- joueur : rig Jacques 3D (joueur_3d.gd) ----
+
+# ---- piques : synchronisation « ronce coupée » (mécanique IX) ----
+
+func _maj_piques() -> void:
+	if _cerveau.joueur == null:
+		return
+	for p in _piques3d:
+		var cid: String = p["coupe"]
+		if cid == "":
+			continue
+		var cachee: bool = bool(_cerveau.joueur.coupe.get(cid, false))
+		for n in p["nodes"]:
+			(n as MeshInstance3D).visible = not cachee
+
+# ---- particules : miroir MultiMesh des parts[] / mote_porte[] ----
+
+func _creer_particules() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mat := _mat_unshade(Tex3DScript.halo(64, 0.7), Color(1.0, 1.0, 1.0, 1.0))
+	mat.vertex_color_use_as_albedo = true
+	_mm_parts = _creer_multimesh(quad, mat, "Particules3D", CAP_PARTS)
+	_mm_motes = _creer_multimesh(quad, mat, "Motes3D", CAP_MOTES)
+
+func _creer_multimesh(quad: QuadMesh, mat: StandardMaterial3D,
+		nom: String, capacite: int) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = quad
+	# capacité pré-allouée : instance_count ne devient le nombre
+	# d'instances VISIBLES qu'à chaque frame dans _maj_particules3d
+	mm.instance_count = capacite
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = nom
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_monde.add_child(mmi)
+	return mm
+
+func _maj_particules3d() -> void:
+	if _mm_parts == null:
+		return
+	# poussière / étincelles : même formule d'alpha que le 2D ((1-t)²)
+	var parts: Array = _cerveau.parts
+	var n := mini(parts.size(), CAP_PARTS)
+	var tr_nul := Transform3D(Basis(), Vector3(0.0, -9999.0, 0.0))
+	for i in n:
+		var p: Dictionary = parts[i]
+		var t: float = clampf(float(p["vie"]) / float(p["duree"]), 0.0, 1.0)
+		var a: float = (1.0 - t) * (1.0 - t)
+		var pos: Vector2 = p["pos"]
+		var rr: float = float(p["r"]) * (1.0 + t * 0.9) * 4.4 / PXU
+		var tr := Transform3D(Basis(),
+			Vector3(pos.x / PXU, -pos.y / PXU, Z_JOUEUR * 0.7))
+		_mm_parts.set_instance_transform(i,
+			tr.scaled_local(Vector3(rr, rr, 1.0)))
+		var c: Color = p["col"]
+		_mm_parts.set_instance_color(i, Color(c.r, c.g, c.b, a * 0.85))
+	# les slots inutilisés sont masqués hors-champ (l'instance_count
+	# reste pleine : set_instance_* exige un index < instance_count)
+	for i in range(n, CAP_PARTS):
+		_mm_parts.set_instance_transform(i, tr_nul)
+	# motes dorées de la porte de lumière
+	var motes: Array = _cerveau.mote_porte
+	var nm := mini(motes.size(), CAP_MOTES)
+	var tm_nul := Transform3D(Basis(), Vector3(0.0, -9999.0, 0.0))
+	for i in nm:
+		var m: Dictionary = motes[i]
+		var t2: float = clampf(float(m["vie"]) / float(m["duree"]), 0.0, 1.0)
+		var pos2: Vector2 = m["pos"]
+		var sc: float = 0.34 * (1.0 - t2 * 0.4)
+		_mm_motes.set_instance_transform(i, Transform3D(Basis(),
+			Vector3(pos2.x / PXU, -pos2.y / PXU, Z_JOUEUR * 0.5))
+			.scaled_local(Vector3(sc, sc, 1.0)))
+		_mm_motes.set_instance_color(i,
+			Color(1.0, 0.88, 0.56, (1.0 - t2) * 0.8))
+	for i in range(nm, CAP_MOTES):
+		_mm_motes.set_instance_transform(i, tm_nul)
 
 func _creer_joueur() -> void:
 	_joueur3d = Joueur3DScript.new()
