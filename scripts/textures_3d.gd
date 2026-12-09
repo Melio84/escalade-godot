@@ -62,3 +62,78 @@ static func quad(largeur_unites: float, hauteur_unites: float) -> QuadMesh:
 	var q := QuadMesh.new()
 	q.size = Vector2(largeur_unites, hauteur_unites)
 	return q
+
+# ============================================================
+# Bruit de valeur tuilable (roche) + carte de normales dérivée.
+# Générés une fois par process (cache statique) — coût nul en jeu.
+# ============================================================
+
+static var _cache_roche: Dictionary = {}
+
+static func roche() -> Dictionary:
+	# {albedo: ImageTexture (gris 0.80..1.0), normales: ImageTexture}
+	if not _cache_roche.is_empty():
+		return _cache_roche
+	var taille := 128
+	var img := Image.create(taille, taille, false, Image.FORMAT_RGBA8)
+	for yy in taille:
+		for xx in taille:
+			var v := 0.0
+			var amp := 1.0
+			var tot := 0.0
+			var freq := 4
+			for o in 3:
+				v += amp * _grille(xx, yy, taille, freq, 7 + o * 101)
+				tot += amp
+				amp *= 0.5
+				freq *= 2
+			v /= tot
+			var g := 0.80 + v * 0.20
+			img.set_pixel(xx, yy, Color(g, g, g * 0.97, 1.0))
+	var albedo := ImageTexture.create_from_image(img)
+	var normales := _normales(img, 2.2)
+	_cache_roche = {"albedo": albedo, "normales": normales}
+	return _cache_roche
+
+# bruit de valeur tuilable : grille freq×freq, interpolation lissée
+static func _grille(x: int, y: int, taille: int, freq: int, graine: int) -> float:
+	var gx := float(freq) * float(x) / float(taille)
+	var gy := float(freq) * float(y) / float(taille)
+	var ix := int(floor(gx))
+	var iy := int(floor(gy))
+	var fx := gx - float(ix)
+	var fy := gy - float(iy)
+	fx = fx * fx * (3.0 - 2.0 * fx)
+	fy = fy * fy * (3.0 - 2.0 * fy)
+	var x0 := posmod(ix, freq)
+	var y0 := posmod(iy, freq)
+	var x1 := posmod(ix + 1, freq)
+	var y1 := posmod(iy + 1, freq)
+	var v00 := _h2(x0, y0, graine)
+	var v10 := _h2(x1, y0, graine)
+	var v01 := _h2(x0, y1, graine)
+	var v11 := _h2(x1, y1, graine)
+	return lerpf(lerpf(v00, v10, fx), lerpf(v01, v11, fx), fy)
+
+static func _h2(ix: int, iy: int, graine: int) -> float:
+	var n: int = (ix * 374761393 + iy * 668265263 + graine * 974634) & 0x7fffffff
+	n = ((n ^ (n >> 13)) * 1274126177) & 0x7fffffff
+	return float(n & 0xffff) / 65535.0
+
+# carte de normales (Sobel tuilable) depuis une carte de hauteur
+static func _normales(hauteur: Image, force: float) -> ImageTexture:
+	var w := hauteur.get_width()
+	var h := hauteur.get_height()
+	var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for yy in h:
+		for xx in w:
+			var xl: float = hauteur.get_pixel(posmod(xx - 1, w), yy).r
+			var xr: float = hauteur.get_pixel(posmod(xx + 1, w), yy).r
+			var yu: float = hauteur.get_pixel(xx, posmod(yy - 1, h)).r
+			var yd: float = hauteur.get_pixel(xx, posmod(yy + 1, h)).r
+			var nx := (xl - xr) * force
+			var ny := (yu - yd) * force
+			var l := Vector3(nx, ny, 1.0).length()
+			out.set_pixel(xx, yy, Color(nx / l * 0.5 + 0.5,
+				ny / l * 0.5 + 0.5, 1.0 / l * 0.5 + 0.5, 1.0))
+	return ImageTexture.create_from_image(out)

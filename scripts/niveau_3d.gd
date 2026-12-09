@@ -386,6 +386,14 @@ func _creer_terrains(theme: Dictionary) -> void:
 	match style:
 		"chateau":
 			rough = 0.88
+	# texture procédurale roche (albedo bruit + normales Sobel) — le
+	# soleil rasant révèle enfin le relief ; UV à densité constante
+	# (1 tuile / 4 u monde) via uv1_scale par matériau
+	var textured := style != "nuage"
+	var tex_roche: Dictionary = {}
+	if textured:
+		tex_roche = Tex3DScript.roche()
+		col_corps = Utl.clairer(col_corps, 0.15)   # compense la teinte du bruit
 	var mat_corps := _mat(col_corps, rough)
 	var mat_bord := _mat(col_bord, 0.7)
 	var mat_glace := _mat(Color("#9fd8f0"), 0.15, 0.08)
@@ -409,7 +417,16 @@ func _creer_terrains(theme: Dictionary) -> void:
 		# DEVANT la roche, jamais occulté par une colonne adjacente
 		mi.position = Vector3((r.position.x + r.size.x * 0.5) / PXU,
 			-(r.position.y + r.size.y * 0.5) / PXU, z - profondeur * 0.5)
-		mi.material_override = mat_glace if glace else mat_corps
+		var mcorps: StandardMaterial3D = mat_corps
+		if textured and not glace:
+			mcorps = mat_corps.duplicate() as StandardMaterial3D
+			mcorps.albedo_texture = tex_roche["albedo"]
+			mcorps.normal_enabled = true
+			mcorps.normal_texture = tex_roche["normales"]
+			mcorps.normal_scale = 0.55
+			mcorps.uv1_scale = Vector3(maxf(r.size.x / 4.0, 1.0),
+				maxf(r.size.y / 4.0, 1.0), 1.0)
+		mi.material_override = mat_glace if glace else mcorps
 		racine.add_child(mi)
 		# liseré supérieur clair : la surface praticable se lit d'un coup d'œil
 		var trim := MeshInstance3D.new()
