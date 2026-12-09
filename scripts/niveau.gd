@@ -51,6 +51,9 @@ var morts := 0
 var haricots_pris := 0
 var etat := "jeu"             # jeu | pause | transition | fini
 var demarrage_auto := true    # false quand le menu principal gère le lancement
+var decor_2d := true          # false en mode 2.5D : le Fond 2D (CanvasLayers)
+                              # est omis — la scène parallèle fournit son propre
+                              # ciel/parallaxe. Aucun impact sur la simulation.
 var tps := 0.0
 
 # --- overlays (CanvasLayers créés en code) ---
@@ -188,14 +191,20 @@ func charger_niveau(id: String) -> void:
 	cam.position = Vector2(cam_x, cam_y) + Vector2(Donnees.vw * 0.5, Donnees.vh * 0.5)
 
 	# ---- décor parallaxe ----
+	# Mode 2.5D (decor_2d=false) : le Fond 2D n'est pas créé — ses
+	# CanvasLayers ignoreraient la visibilité du cerveau et recuvriraient
+	# la vue 3D. La simulation est inchangée (le Fond est purement
+	# décoratif et verrouillé à l'écran).
 	var ancien_fond = get_node_or_null("Fond")
 	if ancien_fond:
 		ancien_fond.queue_free()
-	var fond: Node2D = FondScript.new()
-	fond.name = "Fond"
-	add_child(fond)
-	fond.construire(theme, largeur, hauteur, cam)
-	fond.z_index = -10
+	var fond: Node2D = null
+	if decor_2d:
+		fond = FondScript.new()
+		fond.name = "Fond"
+		add_child(fond)
+		fond.construire(theme, largeur, hauteur, cam)
+		fond.z_index = -10
 
 	# ---- falaise : paroi proche (parallaxe 0,90) + crevasses dans les vides
 	# + feuillages de premier plan (le joueur passe derrière). Thèmes avec

@@ -10,16 +10,18 @@ extends Node
 # Captures :  godot --path escalade-godot -- --capture=chemin.png
 #             [--capture-attendre=4.0] [--niveau=id] [--joueur=x,y]
 #             [--demo] [--pause] [--ecran=menu|selection|equipement|parametres]
+#             [--rendu=2d|25d] force le mode de rendu (captures 2.5D)
 # En jeu : F12 → user://captures/.
 # ============================================================
 
 const NiveauScript := preload("res://scripts/niveau.gd")
+const NiveauScript3D := preload("res://scripts/niveau_3d.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const MenuScript := preload("res://scripts/menu.gd")
 const PanneauTouchesScript := preload("res://scripts/ui_panneau_touches.gd")
 const PolicesScript := preload("res://scripts/ui_polices.gd")
 
-var niveau: Node2D
+var niveau: Node
 var hud: CanvasLayer
 var cl_pause: CanvasLayer
 var cl_bilan: CanvasLayer
@@ -36,8 +38,10 @@ var niveau_debug := ""      # --niveau=id : charger un niveau précis (captures 
 var ecran_debug := ""       # --ecran=… : ouvrir directement un écran du menu (captures)
 var test_bug_selection := false  # --test-bug-selection : rejoue « finir un niveau → menu → sélection » (diagnostic bug écran vide)
 var t_saut_demo := 0.0
+var rendu_force := ""      # --rendu=2d|25d : force le mode de rendu (captures/tests)
+var _mode_rendu := "2d"    # mode de rendu du nœud de niveau courant
 
-var _niveau: Node2D
+var _niveau: Node
 var _hud: CanvasLayer
 var _panneau_pause
 
@@ -60,6 +64,8 @@ func _ready() -> void:
 			pause_debug = true
 		elif a.begins_with("--ecran="):
 			ecran_debug = a.substr("--ecran=".length())
+		elif a.begins_with("--rendu="):
+			rendu_force = a.substr("--rendu=".length())
 		elif a == "--test-bug-selection":
 			test_bug_selection = true
 
@@ -67,14 +73,10 @@ func _ready() -> void:
 	# sinon : MENU principal (accès à tous les niveaux via la sélection)
 	var demarrage_jeu := niveau_debug != "" or demo or veille_plans
 
-	_niveau = NiveauScript.new()
-	_niveau.name = "Niveau"
-	_niveau.demarrage_auto = demarrage_jeu
+	_mode_rendu = _mode_rendu_courant()
+	_niveau = _creer_noeud_niveau(demarrage_jeu)
 	add_child(_niveau)
-	_niveau.haricots_changes.connect(_sur_haricots)
-	_niveau.chrono_change.connect(_sur_chrono)
-	_niveau.niveau_fin.connect(_sur_fin)
-	_niveau.pause_demandee.connect(_sur_pause)
+	_connecter_niveau()
 
 	_hud = HudScript.new()
 	_hud.name = "HUD"
@@ -128,7 +130,7 @@ func _ready() -> void:
 		etat_session = "menu"
 		_hud.visible = false
 		_niveau.visible = false
-		_niveau.set_physics_process(false)
+		_definir_simulation(false)
 		menu = MenuScript.new()
 		menu.name = "Menu"
 		add_child(menu)
@@ -169,6 +171,52 @@ func _diagnostic_selection() -> void:
 				print("   - ", c.get_class(), " ", c.name,
 					" visible=", c.visible, " pos=", c.position)
 
+# ---- mode de rendu : 2D (référence) ou 2.5D (scène parallèle) ----
+
+func _mode_rendu_courant() -> String:
+	if rendu_force != "":
+		return rendu_force
+	return String(Sauvegarde.options.get("rendu", "2d"))
+
+func _creer_noeud_niveau(p_demarrage_jeu: bool) -> Node:
+	var noeud: Node
+	if _mode_rendu_courant() == "25d":
+		noeud = NiveauScript3D.new()
+	else:
+		noeud = NiveauScript.new()
+	noeud.name = "Niveau"
+	noeud.demarrage_auto = p_demarrage_jeu
+	return noeud
+
+func _connecter_niveau() -> void:
+	_niveau.haricots_changes.connect(_sur_haricots)
+	_niveau.chrono_change.connect(_sur_chrono)
+	_niveau.niveau_fin.connect(_sur_fin)
+	_niveau.pause_demandee.connect(_sur_pause)
+
+# reconstruit le nœud de niveau si l'option « Rendu 2D / 2.5D » a changé
+func _echanger_mode_rendu() -> void:
+	var mode := _mode_rendu_courant()
+	if _niveau != null and mode == _mode_rendu:
+		return
+	var id := ""
+	if _niveau != null:
+		if not _niveau.donnees_niveau.is_empty():
+			id = String(_niveau.donnees_niveau.get("id", "eveil"))
+		_niveau.free()
+	_mode_rendu = mode
+	_niveau = _creer_noeud_niveau(false)
+	add_child(_niveau)
+	_connecter_niveau()
+	if id != "":
+		_niveau.charger_niveau(id)
+
+# coupe/rétablit la simulation (2D : le nœud lui-même ; 2.5D : le cerveau)
+func _definir_simulation(actif: bool) -> void:
+	_niveau.set_physics_process(actif)
+	if _niveau.has_method("definir_simulation"):
+		_niveau.definir_simulation(actif)
+
 func _sur_haricots(pris: int, total: int) -> void:
 	_hud.maj_haricots(pris, total)
 
@@ -194,13 +242,14 @@ func _sur_fin(stats: Dictionary) -> void:
 # lance un niveau depuis le menu (signal niveau_demande)
 func _lancer_niveau(id: String) -> void:
 	Entrees.purger()   # plus d'appuis périmés du menu (sinon pause immédiate)
+	_echanger_mode_rendu()
 	etat_session = "jeu"
 	if menu != null:
 		menu.visible = false
 	_hud.visible = true
 	_hud.t_affichage = 0.0
 	_niveau.visible = true
-	_niveau.set_physics_process(true)
+	_definir_simulation(true)
 	_niveau.charger_niveau(id)
 	_hud.construire(
 		String(_niveau.donnees_niveau.get("nom", "")),
@@ -215,7 +264,7 @@ func _retour_menu() -> void:
 	cl_bilan.visible = false
 	_hud.visible = false
 	_niveau.visible = false
-	_niveau.set_physics_process(false)
+	_definir_simulation(false)
 	if menu == null:
 		# cas --niveau/--demo sans menu : on en crée un pour revenir en arrière
 		menu = MenuScript.new()

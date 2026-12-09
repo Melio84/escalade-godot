@@ -1,0 +1,507 @@
+extends Node3D
+# ============================================================
+# Niveau3D — scène PARALLÈLE 2.5D : rendu 3D temps réel,
+# gameplay / contrôles / physique strictement inchangés.
+#
+# Architecture (composition — règle absolue « aucun comportement
+# ne change d'un pixel ») : un « cerveau » caché (instance de
+# niveau.gd) fait tourner TOUTE la simulation (physique AABB à
+# 120 Hz, caméra lissée + look-ahead, respawn, chrono, particules,
+# sortie). Cette scène est un observateur pur : elle construit des
+# meshes 3D depuis les MÊMES données (solides, piques, haricots,
+# sortie) et miroite la caméra 2D à chaque frame. Zéro logique de
+# jeu dupliquée.
+#
+# Mapping : 1 unité monde = 10 px de niveau (960×540 px → 96×54 u).
+# Caméra ORTHOGONALE (size = 54) à Z = +10, vue de profil verrouillée.
+# Les overlays CanvasLayer du cerveau (flash rouge, fondu, voile de
+# transition) sont réutilisés tels quels par-dessus la vue 3D.
+#
+# Phase 1 (spike) : boîtes 3D pour les sols, placeholder capsule pour
+# le joueur, ciel procédural + soleil. Les phases 2-4 remplaçent le
+# placeholder (joueur_3d.gd), enrichissent matériaux/parallaxe/
+# particules et branchent la bascule 2D/2.5D des paramètres.
+# ============================================================
+
+const NiveauScript := preload("res://scripts/niveau.gd")
+const Tex3DScript := preload("res://scripts/textures_3d.gd")
+
+const PXU := 10.0        # pixels de niveau par unité monde
+const Z_CAM := 10.0      # distance caméra (vue de profil, vers -Z)
+const Z_JOUEUR := 0.6    # plan de jeu du joueur (devant les sols)
+
+signal haricots_changes(pris: int, total: int)
+signal chrono_change(temps: float)
+signal niveau_fin(stats: Dictionary)
+signal pause_demandee()
+signal plan_eveille(plan: Node2D)
+
+# ============================================================
+# Interface transmise (identique à niveau.gd pour main.gd)
+# ============================================================
+
+var _cerveau: Node2D
+var _demarrage_auto := true
+
+var demarrage_auto: bool:
+	get:
+		return _demarrage_auto
+	set(v):
+		_demarrage_auto = v
+
+# NB : `visible` est une propriété NATIVE de Node3D (Godot 4.7) —
+# main.gd peut donc masquer/afficher le niveau exactement comme en 2D.
+
+var donnees_niveau: Dictionary:
+	get:
+		return _cerveau.donnees_niveau if _cerveau != null else {}
+
+var solides: Array:
+	get:
+		return _cerveau.solides if _cerveau != null else []
+
+var joueur: Node2D:
+	get:
+		return _cerveau.joueur if _cerveau != null else null
+
+var plans: Array:
+	get:
+		return _cerveau.plans if _cerveau != null else []
+
+var haricots: Array:
+	get:
+		return _cerveau.haricots if _cerveau != null else []
+
+var haricots_pris: int:
+	get:
+		return _cerveau.haricots_pris if _cerveau != null else 0
+
+var etat: String:
+	get:
+		return _cerveau.etat if _cerveau != null else ""
+	set(v):
+		if _cerveau != null:
+			_cerveau.etat = v
+
+var voile: ColorRect:
+	get:
+		return _cerveau.voile if _cerveau != null else null
+
+var cam: Camera2D:
+	get:
+		return _cerveau.cam if _cerveau != null else null
+
+var cam_x: float:
+	get:
+		return _cerveau.cam_x if _cerveau != null else 0.0
+
+var cam_y: float:
+	get:
+		return _cerveau.cam_y if _cerveau != null else 0.0
+
+# ============================================================
+# Nœuds 3D
+# ============================================================
+
+var _monde: Node3D            # conteneur reconstruit à chaque niveau
+var _cam3d: Camera3D
+var _joueur3d: Node           # joueur_3d.gd (phase 2) — placeholder en phase 1
+var _placeholder_joueur: Node3D
+var _haricots3d: Array = []   # [{node: Node3D, donnee: Dictionary, pris_t: float}]
+var _piques3d: Array = []     # [{nodes: Array, coupe: String}]
+var _parallaxe: Array = []    # [{node: Node3D, facteur: float}]
+var tps := 0.0
+
+func _ready() -> void:
+	# ---- cerveau caché : toute la simulation 2D continue ----
+	_cerveau = NiveauScript.new()
+	_cerveau.name = "Cerveau2D"
+	# visible=false masque le _draw et les enfants Node2D du cerveau
+	# (Falaise, Joueur, plans) ; ses overlays CanvasLayer (flash, fondu,
+	# voile) restent visibles par-dessus la vue 3D.
+	_cerveau.visible = false
+	# decor_2d=false : le Fond 2D (ciel + reliefs en CanvasLayers, qui
+	# ignoreraient la visibilité du cerveau et recuvreraient la vue 3D)
+	# n'est pas créé — la scène parallèle fournit ciel et parallaxe.
+	_cerveau.decor_2d = false
+	_cerveau.demarrage_auto = _demarrage_auto
+	add_child(_cerveau)   # si demarrage_auto : le niveau I se charge ici
+	_cerveau.haricots_changes.connect(
+		func(p: int, t: int) -> void: haricots_changes.emit(p, t))
+	_cerveau.chrono_change.connect(
+		func(tm: float) -> void: chrono_change.emit(tm))
+	_cerveau.niveau_fin.connect(
+		func(s: Dictionary) -> void: niveau_fin.emit(s))
+	_cerveau.pause_demandee.connect(
+		func() -> void: pause_demandee.emit())
+	_cerveau.plan_eveille.connect(
+		func(pl: Node2D) -> void: plan_eveille.emit(pl))
+	_creer_camera()
+	if not _cerveau.donnees_niveau.is_empty():
+		_construire_monde()
+
+func charger_niveau(id: String) -> void:
+	_cerveau.charger_niveau(id)
+	_construire_monde()
+
+func placer_joueur_debug(px: float, py: float) -> void:
+	_cerveau.placer_joueur_debug(px, py)
+
+# main.gd coupe la simulation au retour au menu (set_physics_process
+# ne s'applique qu'au nœud appelant — on la transmet au cerveau).
+func definir_simulation(actif: bool) -> void:
+	if _cerveau != null:
+		_cerveau.set_physics_process(actif)
+
+# ============================================================
+# Caméra orthographique — miroir EXACT de la caméra 2D
+# ============================================================
+
+func _creer_camera() -> void:
+	_cam3d = Camera3D.new()
+	_cam3d.name = "Caméra3D"
+	_cam3d.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_cam3d.size = float(Donnees.vh) / PXU    # 54.0 → hauteur = 540 px
+	_cam3d.near = 0.01
+	_cam3d.far = 300.0
+	_cam3d.current = true
+	add_child(_cam3d)
+
+func _pos3d(px: Vector2, z: float = 0.0) -> Vector3:
+	# px (repère 2D : y vers le bas) → unités monde (y vers le haut)
+	return Vector3(px.x / PXU, -px.y / PXU, z)
+
+func _process(_delta: float) -> void:
+	tps += _delta
+	if _cerveau == null or _cerveau.cam == null:
+		return
+	# cam.position = centre de la vue en px (shake inclus, mis à jour
+	# par la boucle physique 120 Hz du cerveau) → miroir exact.
+	var c: Vector2 = _cerveau.cam.position
+	_cam3d.position = Vector3(c.x / PXU, -c.y / PXU, Z_CAM)
+	_maj_joueur()
+	_maj_haricots(_delta)
+	_maj_parallaxe()
+
+func _maj_parallaxe() -> void:
+	var cx := _cam3d.position.x
+	var cy := _cam3d.position.y
+	for p in _parallaxe:
+		var f: float = p["facteur"]
+		p["node"].position = Vector3(cx * f, cy * f + (1.0 - f) * -20.0, p["node"].position.z)
+
+# ============================================================
+# Construction du monde 3D (à chaque charger_niveau)
+# ============================================================
+
+func _construire_monde() -> void:
+	if _monde != null:
+		_monde.free()
+	_monde = Node3D.new()
+	_monde.name = "Monde3D"
+	_monde.visible = visible
+	add_child(_monde)
+	_haricots3d.clear()
+	_piques3d.clear()
+	_parallaxe.clear()
+	if _cerveau.donnees_niveau.is_empty():
+		return
+	var theme: Dictionary = _cerveau.theme
+	_creer_ambiance(theme)
+	_creer_parallaxe(theme)
+	_creer_terrains(theme)
+	_creer_piques()
+	_creer_haricots()
+	_creer_porte(theme)
+	_creer_joueur()
+
+# ---- matériau standard cacheable ----
+
+func _mat(couleur: Color, rough: float = 0.9, emis: float = 0.0,
+		shaded: bool = true) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = couleur
+	m.roughness = rough
+	m.metallic = 0.0
+	if not shaded:
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if emis > 0.0:
+		m.emission_enabled = true
+		m.emission = couleur
+		m.emission_energy_multiplier = emis
+	return m
+
+func _mat_unshade(tex: Texture2D, couleur: Color, additif: bool = false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if additif:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA  # gl_compat : alpha suffit
+	m.albedo_texture = tex
+	m.albedo_color = couleur
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	return m
+
+# ---- ambiance : ciel procédural du thème + soleil ----
+
+func _creer_ambiance(theme: Dictionary) -> void:
+	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
+	var prof := Utl.hc(theme.get("prof", "#160a18"))
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Utl.hc(ciel[0])
+	sky_mat.sky_horizon_color = Utl.hc(ciel[1])
+	sky_mat.ground_horizon_color = Utl.hc(ciel[2])
+	sky_mat.ground_bottom_color = Utl.assombrir(prof, 0.4)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.85
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	var we := WorldEnvironment.new()
+	we.name = "Ambiance"
+	we.environment = env
+	_monde.add_child(we)
+
+	var soleil := DirectionalLight3D.new()
+	soleil.name = "Soleil"
+	# lumière rasante venant du haut-gauche-front (comme le soleil d'aube
+	# des décors 2D) ; l'ombre donne l'ancrage au sol
+	soleil.rotation_degrees = Vector3(-52.0, 38.0, -8.0)
+	soleil.light_color = Utl.hc(theme.get("soleil", theme.get("lum", "#ffc08a")))
+	soleil.light_energy = 1.15
+	soleil.shadow_enabled = true
+	_monde.add_child(soleil)
+
+# ---- parallaxe : grands plans dégradés à Z négatif ----
+
+func _creer_parallaxe(theme: Dictionary) -> void:
+	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
+	var loin := Utl.hc(theme.get("loin", "#161236"))
+	var pres := Utl.hc(theme.get("pres", "#1f1a4a"))
+	var lw := maxf(float(_cerveau.largeur) / PXU, 96.0) * 2.0 + 160.0
+	var lh := 160.0
+	# couche éloignée (ciel → loin)
+	_couche_parallaxe("Loin", lw, lh, -60.0, 0.92,
+		Tex3DScript.degrade_vertical(64, [Utl.hc(ciel[0]), Utl.hc(ciel[1]), Utl.hc(ciel[2]), loin]))
+	# couche proche (loin → pres)
+	_couche_parallaxe("Pres", lw, lh, -30.0, 0.82,
+		Tex3DScript.degrade_vertical(64, [loin, Utl.melanger(loin, pres, 0.5), pres]))
+
+func _couche_parallaxe(nom: String, lw: float, lh: float, z: float,
+		facteur: float, tex: Texture2D) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = nom
+	mi.mesh = Tex3DScript.quad(lw, lh)
+	mi.material_override = _mat_unshade(tex, Color(1, 1, 1, 1))
+	mi.position = Vector3(0.0, -20.0, z)
+	_monde.add_child(mi)
+	_parallaxe.append({"node": mi, "facteur": facteur})
+
+# ---- terrains : chaque solide Rect2 → boîte 3D + liseré supérieur ----
+
+func _creer_terrains(theme: Dictionary) -> void:
+	var racine := Node3D.new()
+	racine.name = "Terrains"
+	_monde.add_child(racine)
+	var style := String(theme.get("style", "roche"))
+	var col_corps := Utl.hc(theme.get("corps", "#2a1a33"))
+	var col_bord := Utl.hc(theme.get("bord", "#e8a05a"))
+	var rough := 0.95
+	match style:
+		"nuage":
+			col_corps = Utl.clairer(col_corps, 0.55)
+			rough = 1.0
+		"neige":
+			col_corps = Utl.melanger(col_corps, Color("#d8f0ff"), 0.4)
+			rough = 0.6
+		"branche":
+			rough = 0.85
+	var mat_corps := _mat(col_corps, rough)
+	var mat_bord := _mat(col_bord, 0.7)
+	var mat_glace := _mat(Color("#9fd8f0"), 0.15, 0.08)
+	for s in _cerveau.solides:
+		var r: Rect2 = s["r"]
+		var glace := bool(s.get("glace", false))
+		var org := bool(s.get("org", false))
+		var profondeur := 2.0
+		var z := 0.0
+		if org:
+			# colonnes organiques : épaisseur jitterée (déterministe)
+			# → silhouette de roche irrégulière sans toucher aux hitboxes
+			var h := Utl.hachoir(r.position.x * 0.173 + r.position.y * 0.311)
+			profondeur = 1.6 + h * 1.4
+			z = (h - 0.5) * 0.5
+		var mi := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(r.size.x / PXU, r.size.y / PXU, profondeur)
+		mi.mesh = box
+		mi.position = Vector3((r.position.x + r.size.x * 0.5) / PXU,
+			-(r.position.y + r.size.y * 0.5) / PXU, z)
+		mi.material_override = mat_glace if glace else mat_corps
+		racine.add_child(mi)
+		# liseré supérieur clair : la surface praticable se lit d'un coup d'œil
+		var trim := MeshInstance3D.new()
+		var tb := BoxMesh.new()
+		tb.size = Vector3(r.size.x / PXU + 0.04, 0.16, profondeur + 0.08)
+		trim.mesh = tb
+		trim.position = mi.position + Vector3(0.0, r.size.y / PXU * 0.5 - 0.06, 0.0)
+		trim.material_override = mat_glace if glace else mat_bord
+		racine.add_child(trim)
+
+# ---- piques : rangées de cônes sombres (danger lisible) ----
+
+func _creer_piques() -> void:
+	var racine := Node3D.new()
+	racine.name = "Piques"
+	_monde.add_child(racine)
+	var mat := _mat(Utl.hc("#3a1d2e"), 0.8)
+	for p in _cerveau.piques:
+		var r: Rect2 = p["r"]
+		var nb := maxi(1, int(r.size.x / 10.0))
+		var pas := r.size.x / nb
+		var nodes: Array = []
+		for k in nb:
+			var c := MeshInstance3D.new()
+			var picos := CylinderMesh.new()
+			picos.top_radius = 0.0
+			picos.bottom_radius = pas * 0.55 / PXU
+			picos.height = r.size.y / PXU
+			picos.radial_segments = 4
+			c.mesh = picos
+			c.position = Vector3((r.position.x + k * pas + pas * 0.5) / PXU,
+				-(r.position.y + r.size.y * 0.5) / PXU, Z_JOUEUR * 0.5)
+			c.rotation_degrees = Vector3(0.0, 45.0, 0.0)
+			c.material_override = mat
+			racine.add_child(c)
+			nodes.append(c)
+		_piques3d.append({"nodes": nodes, "coupe": String(p.get("coupe", ""))})
+
+# ---- haricots dorés : fève émissive + halo, flottement phase 3 ----
+
+func _creer_haricots() -> void:
+	var racine := Node3D.new()
+	racine.name = "Haricots"
+	_monde.add_child(racine)
+	var mat_or := _mat(Color("#ffd75e"), 0.3, 0.6)
+	var tex_halo := Tex3DScript.halo(64, 0.9)
+	var mat_halo := _mat_unshade(tex_halo, Color(1.0, 0.84, 0.37, 0.3))
+	for h in _cerveau.haricots:
+		var noeud := Node3D.new()
+		racine.add_child(noeud)
+		var feve := MeshInstance3D.new()
+		var sph := SphereMesh.new()
+		sph.radius = 0.5
+		sph.height = 1.0
+		sph.radial_segments = 12
+		sph.rings = 8
+		feve.mesh = sph
+		feve.scale = Vector3(1.9, 1.2, 1.2)
+		feve.material_override = mat_or
+		noeud.add_child(feve)
+		var halo := MeshInstance3D.new()
+		halo.mesh = Tex3DScript.quad(5.2, 5.2)
+		halo.material_override = mat_halo
+		halo.position = Vector3(0.0, 0.0, -0.3)
+		noeud.add_child(halo)
+		_haricots3d.append({"node": noeud, "donnee": h, "pris_t": -1.0})
+
+func _maj_haricots(delta: float) -> void:
+	for h in _haricots3d:
+		var noeud: Node3D = h["node"]
+		var d: Dictionary = h["donnee"]
+		if d["pris"]:
+			# phase 3 : pop de ramassage ; phase 1 : disparition nette
+			if noeud.visible:
+				if h["pris_t"] < 0.0:
+					h["pris_t"] = 0.0
+				h["pris_t"] += delta
+				var t := clampf(h["pris_t"] / 0.18, 0.0, 1.0)
+				noeud.scale = Vector3.ONE * (1.0 + t * 0.8)
+				if t >= 1.0:
+					noeud.visible = false
+			continue
+		var pos: Vector2 = d["pos"]
+		var flot := sin(tps * 2.0 + float(d["phase"])) * 3.0
+		noeud.position = _pos3d(Vector2(pos.x, pos.y + flot), Z_JOUEUR)
+		noeud.rotation.z = -0.35 + sin(tps * 1.1 + float(d["phase"])) * 0.22
+
+# ---- porte de lumière (sortie) ----
+
+func _creer_porte(theme: Dictionary) -> void:
+	var r: Rect2 = _cerveau.sortie_rect
+	if r.size == Vector2.ZERO:
+		return
+	var racine := Node3D.new()
+	racine.name = "Porte"
+	_monde.add_child(racine)
+	var tex := Tex3DScript.porte(48, 96)
+	var mat := _mat_unshade(tex, Color(1.0, 0.9, 0.6, 0.95))
+	var pilier := MeshInstance3D.new()
+	pilier.mesh = Tex3DScript.quad(r.size.x * 3.0 / PXU, r.size.y / PXU)
+	pilier.material_override = mat
+	pilier.position = _pos3d(r.get_center(), Z_JOUEUR * 0.5)
+	racine.add_child(pilier)
+	var coeur := MeshInstance3D.new()
+	coeur.mesh = Tex3DScript.quad(r.size.x * 1.2 / PXU, r.size.y * 0.96 / PXU)
+	coeur.material_override = _mat_unshade(tex, Color(1.0, 0.98, 0.9, 1.0))
+	coeur.position = pilier.position + Vector3(0.0, 0.0, 0.05)
+	racine.add_child(coeur)
+	var lum := OmniLight3D.new()
+	lum.light_color = Color("#ffd75e")
+	lum.light_energy = 1.6
+	lum.omni_range = 9.0
+	lum.position = pilier.position + Vector3(0.0, 0.0, 2.0)
+	racine.add_child(lum)
+
+# ---- joueur : placeholder phase 1 (capsule + tête), remplacé en phase 2
+# par joueur_3d.gd (personnage bloqué-assemblé animé) ----
+
+func _creer_joueur() -> void:
+	var sk: Dictionary = Donnees.skin_actif()
+	_placeholder_joueur = Node3D.new()
+	_placeholder_joueur.name = "PlaceholderJoueur"
+	_monde.add_child(_placeholder_joueur)
+	var corps := MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = Donnees.pw * 0.5 / PXU
+	cap.height = Donnees.ph * 0.75 / PXU
+	corps.mesh = cap
+	corps.position = Vector3(0.0, Donnees.ph * 0.375 / PXU, 0.0)
+	corps.material_override = _mat(Utl.hc(sk.get("corps", "#f4f6ff")), 0.65)
+	_placeholder_joueur.add_child(corps)
+	var tete := MeshInstance3D.new()
+	var sph := SphereMesh.new()
+	sph.radius = 0.32
+	sph.height = 0.64
+	sph.radial_segments = 12
+	sph.rings = 8
+	tete.mesh = sph
+	tete.position = Vector3(0.0, (Donnees.ph - 2.0) / PXU, 0.0)
+	tete.material_override = _mat(
+		Utl.clairer(Utl.hc(sk.get("cheveux", "#8a4a3a")), 0.4), 0.8)
+	_placeholder_joueur.add_child(tete)
+
+func _maj_joueur() -> void:
+	if _placeholder_joueur == null:
+		return
+	var j: Node2D = _cerveau.joueur
+	if j == null:
+		return
+	# pieds → monde (ancre comme le corps 2D : translation aux pieds)
+	_placeholder_joueur.position = Vector3((j.x + Donnees.pw * 0.5) / PXU,
+		-(j.y + Donnees.ph) / PXU, Z_JOUEUR)
+	_placeholder_joueur.scale = Vector3(j.squash_x, j.squash_y, 1.0)
+	# même formule d'inclinaison que le corps 2D (y vers le bas → signe -)
+	var tilt := 0.0
+	if j.etat == "dash":
+		tilt = j.dash_dx * 0.14
+	elif j.au_sol:
+		if abs(j.vx) > 40.0:
+			tilt = j.face * 0.08
+	else:
+		tilt = clampf(j.vx * 0.00012, -0.1, 0.1)
+	_placeholder_joueur.rotation.z = -tilt
+	_placeholder_joueur.visible = not j.mort and visible
