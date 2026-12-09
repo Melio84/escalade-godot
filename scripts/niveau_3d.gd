@@ -114,6 +114,9 @@ var _mm_parts: MultiMesh      # particules du cerveau (miroir MultiMesh)
 var _mm_motes: MultiMesh      # motes dorées de la porte
 var _nuages: Array = []       # [{node: Node3D, v: float, dy: float}]
 var _forme_crete: float = 0.5 # 0 = dunes douces, 1 = sommets dentelés
+var _mm_meteo: MultiMesh        # météo ambiante (neige/pluie/feuilles/poussière)
+var _meteo_data: Array = []     # [{x, y, z, v, phase, sc}]
+var _meteo_type := ""
 var tps := 0.0
 
 const CAP_PARTS := 400        # capacités MultiMesh (au-delà : troncature)
@@ -192,6 +195,7 @@ func _process(_delta: float) -> void:
 	_maj_particules3d()
 	_maj_parallaxe()
 	_maj_nuages(_delta)
+	_maj_meteo(_delta)
 
 func _maj_parallaxe() -> void:
 	var cx := _cam3d.position.x
@@ -215,6 +219,9 @@ func _construire_monde() -> void:
 	_piques3d.clear()
 	_parallaxe.clear()
 	_nuages.clear()
+	_mm_meteo = null
+	_meteo_data.clear()
+	_meteo_type = ""
 	if _cerveau.donnees_niveau.is_empty():
 		return
 	var theme: Dictionary = _cerveau.theme
@@ -224,6 +231,7 @@ func _construire_monde() -> void:
 	_creer_terrains(theme)
 	_creer_vegetation(theme)
 	_creer_nuages(theme)
+	_creer_meteo(theme)
 	_creer_piques()
 	_creer_haricots()
 	_creer_porte(theme)
@@ -613,6 +621,88 @@ func _creer_nuages(theme: Dictionary) -> void:
 		# dy dans le tiers supérieur de l'écran (demi-hauteur ortho = 27)
 		_nuages.append({"node": mi, "v": 0.25 + Utl.hachoir(k * 13.1) * 0.5,
 			"dy": 7.0 + Utl.hachoir(k * 11.7) * 9.0})
+
+func _creer_meteo(theme: Dictionary) -> void:
+	# météo ambiante 3D par thème (le 2D ne la dessine pas) : neige qui
+	# tombe, pluie en gouttes, feuilles qui dérivent, poussière lente.
+	# Un seul MultiMesh, instances repositionnées chaque frame autour
+	# de la caméra (boîte 80x44 u) — coût nul sous gl_compatibility.
+	_meteo_type = String(theme.get("particules", ""))
+	if _meteo_type not in ["neige", "pluie", "feuilles", "poussiere"]:
+		return
+	var nb := 220
+	# tailles en unités monde (1 u ≈ 20 px écran) : sous ~0.3 u les
+	# halos trop petits disparaissent à l'oeil
+	var sc := 0.55
+	var v := -1.6
+	var col := Color(0.95, 0.97, 1.0)
+	var mol := 0.9
+	match _meteo_type:
+		"pluie":
+			sc = 0.50
+			v = -14.0
+			col = Color(0.72, 0.80, 0.95)
+			mol = 0.6
+		"feuilles":
+			sc = 0.55
+			v = -0.9
+			col = Color(0.82, 0.52, 0.22)
+			mol = 0.8
+		"poussiere":
+			sc = 0.30
+			v = -0.25
+			col = Color(0.90, 0.85, 0.70)
+			mol = 0.9
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mat := _mat_unshade(Tex3DScript.halo(32, mol),
+		Color(col.r, col.g, col.b, 0.8))
+	mat.vertex_color_use_as_albedo = true
+	_mm_meteo = _creer_multimesh(quad, mat, "Meteo3D", nb)
+	# couleurs d'instance fixées une fois (alpha variable par flocon)
+	for i in nb:
+		var aa := 0.55 + Utl.hachoir(float(i) * 29.3) * 0.45
+		_mm_meteo.set_instance_color(i,
+			Color(col.r, col.g, col.b, aa))
+	for i in nb:
+		_meteo_data.append({
+			"x": -40.0 + Utl.hachoir(float(i) * 3.3) * 80.0,
+			"y": -22.0 + Utl.hachoir(float(i) * 5.9) * 44.0,
+			"z": -12.0 + Utl.hachoir(float(i) * 9.7) * 15.0,
+			"v": v * (0.7 + Utl.hachoir(float(i) * 11.3) * 0.6),
+			"phase": Utl.hachoir(float(i) * 17.1) * 6.28,
+			"sc": sc * (0.6 + Utl.hachoir(float(i) * 23.7) * 0.8),
+		})
+
+func _maj_meteo(delta: float) -> void:
+	if _mm_meteo == null or _meteo_data.is_empty():
+		return
+	var cx := _cam3d.position.x
+	var cy := _cam3d.position.y
+	var ond := 0.05 if _meteo_type == "pluie" else 0.55
+	for i in _meteo_data.size():
+		var d: Dictionary = _meteo_data[i]
+		d["y"] = float(d["y"]) + float(d["v"]) * delta
+		# wrap dans la boîte caméra (sinon les flocons s'épuisent)
+		if float(d["x"]) > cx + 40.0:
+			d["x"] = float(d["x"]) - 80.0
+		elif float(d["x"]) < cx - 40.0:
+			d["x"] = float(d["x"]) + 80.0
+		if float(d["y"]) < cy - 22.0:
+			d["y"] = float(d["y"]) + 44.0
+		elif float(d["y"]) > cy + 22.0:
+			d["y"] = float(d["y"]) - 44.0
+		var sc := float(d["sc"])
+		var sx := sc
+		var sy := sc
+		if _meteo_type == "pluie":
+			sx = sc * 0.22
+			sy = sc * 1.8
+		var sway := sin(tps * 0.9 + float(d["phase"])) * ond
+		var tr := Transform3D(Basis(),
+			Vector3(float(d["x"]) + sway, float(d["y"]), float(d["z"])))
+		_mm_meteo.set_instance_transform(i,
+			tr.scaled_local(Vector3(sx, sy, 1.0)))
 
 func _maj_nuages(delta: float) -> void:
 	if _nuages.is_empty():
