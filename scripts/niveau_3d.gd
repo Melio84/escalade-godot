@@ -25,6 +25,7 @@ extends Node3D
 
 const NiveauScript := preload("res://scripts/niveau.gd")
 const Tex3DScript := preload("res://scripts/textures_3d.gd")
+const Joueur3DScript := preload("res://scripts/joueur_3d.gd")
 
 const PXU := 10.0        # pixels de niveau par unité monde
 const Z_CAM := 10.0      # distance caméra (vue de profil, vers -Z)
@@ -105,8 +106,7 @@ var cam_y: float:
 
 var _monde: Node3D            # conteneur reconstruit à chaque niveau
 var _cam3d: Camera3D
-var _joueur3d: Node           # joueur_3d.gd (phase 2) — placeholder en phase 1
-var _placeholder_joueur: Node3D
+var _joueur3d: Node           # joueur_3d.gd — rig Jacques bloqué-assemblé
 var _haricots3d: Array = []   # [{node: Node3D, donnee: Dictionary, pris_t: float}]
 var _piques3d: Array = []     # [{nodes: Array, coupe: String}]
 var _parallaxe: Array = []    # [{node: Node3D, facteur: float}]
@@ -179,7 +179,7 @@ func _process(_delta: float) -> void:
 	# par la boucle physique 120 Hz du cerveau) → miroir exact.
 	var c: Vector2 = _cerveau.cam.position
 	_cam3d.position = Vector3(c.x / PXU, -c.y / PXU, Z_CAM)
-	_maj_joueur()
+	_maj_joueur(_delta)
 	_maj_haricots(_delta)
 	_maj_parallaxe()
 
@@ -456,52 +456,14 @@ func _creer_porte(theme: Dictionary) -> void:
 	lum.position = pilier.position + Vector3(0.0, 0.0, 2.0)
 	racine.add_child(lum)
 
-# ---- joueur : placeholder phase 1 (capsule + tête), remplacé en phase 2
-# par joueur_3d.gd (personnage bloqué-assemblé animé) ----
+# ---- joueur : rig Jacques 3D (joueur_3d.gd) ----
 
 func _creer_joueur() -> void:
-	var sk: Dictionary = Donnees.skin_actif()
-	_placeholder_joueur = Node3D.new()
-	_placeholder_joueur.name = "PlaceholderJoueur"
-	_monde.add_child(_placeholder_joueur)
-	var corps := MeshInstance3D.new()
-	var cap := CapsuleMesh.new()
-	cap.radius = Donnees.pw * 0.5 / PXU
-	cap.height = Donnees.ph * 0.75 / PXU
-	corps.mesh = cap
-	corps.position = Vector3(0.0, Donnees.ph * 0.375 / PXU, 0.0)
-	corps.material_override = _mat(Utl.hc(sk.get("corps", "#f4f6ff")), 0.65)
-	_placeholder_joueur.add_child(corps)
-	var tete := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	sph.radius = 0.32
-	sph.height = 0.64
-	sph.radial_segments = 12
-	sph.rings = 8
-	tete.mesh = sph
-	tete.position = Vector3(0.0, (Donnees.ph - 2.0) / PXU, 0.0)
-	tete.material_override = _mat(
-		Utl.clairer(Utl.hc(sk.get("cheveux", "#8a4a3a")), 0.4), 0.8)
-	_placeholder_joueur.add_child(tete)
+	_joueur3d = Joueur3DScript.new()
+	_joueur3d.name = "Joueur3D"
+	_monde.add_child(_joueur3d)
+	_joueur3d.construire(_cerveau.joueur)
 
-func _maj_joueur() -> void:
-	if _placeholder_joueur == null:
-		return
-	var j: Node2D = _cerveau.joueur
-	if j == null:
-		return
-	# pieds → monde (ancre comme le corps 2D : translation aux pieds)
-	_placeholder_joueur.position = Vector3((j.x + Donnees.pw * 0.5) / PXU,
-		-(j.y + Donnees.ph) / PXU, Z_JOUEUR)
-	_placeholder_joueur.scale = Vector3(j.squash_x, j.squash_y, 1.0)
-	# même formule d'inclinaison que le corps 2D (y vers le bas → signe -)
-	var tilt := 0.0
-	if j.etat == "dash":
-		tilt = j.dash_dx * 0.14
-	elif j.au_sol:
-		if abs(j.vx) > 40.0:
-			tilt = j.face * 0.08
-	else:
-		tilt = clampf(j.vx * 0.00012, -0.1, 0.1)
-	_placeholder_joueur.rotation.z = -tilt
-	_placeholder_joueur.visible = not j.mort and visible
+func _maj_joueur(delta: float) -> void:
+	if _joueur3d != null:
+		_joueur3d.miroir(delta)

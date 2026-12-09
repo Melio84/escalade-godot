@@ -1,0 +1,380 @@
+extends Node3D
+# ============================================================
+# Joueur3D — Jacques en blocs 3D, miroir pur du corps 2D.
+#
+# Composition « cerveau + miroir » : aucune logique de jeu ici — le
+# nœud lit chaque frame l'état du joueur 2D du cerveau (x, y, vx, vy,
+# etat, au_sol, squash, face, mort, scarf…) et pose le rig procédural
+# en conséquence. Les formules d'inclinaison sont CELLES DU 2D
+# (joueur.gd _draw) avec le signe y inversé (2D : y vers le bas).
+#
+# Rig : jambes (pendule sin(tps*16) comme le run 2D), corps capsule +
+# salopette, tête sphère + calotte cheveux + mèche, yeux (clignement
+# lent identique), bras, écharpe ruban (traînée scarf[] monde px),
+# chapeau si le skin en a un. Dash : étirement directionnel +
+# afterimages. Mort : rotation + fondu. Atterrissage : squash repris
+# tel quel (squash_x/y du cerveau).
+# ============================================================
+
+const PXU := 10.0   # pixels de niveau par unité monde (comme niveau_3d)
+const Tex3DScript := preload("res://scripts/textures_3d.gd")
+
+var _j: Node2D      # joueur 2D du cerveau (source de vérité)
+
+# --- nœuds du rig ---
+var _racine: Node3D           # translation + inclinaison + squash (ancrage pieds)
+var _jambe_g: Node3D
+var _jambe_d: Node3D
+var _bras_g: Node3D
+var _bras_d: Node3D
+var _tete: Node3D
+var _yeux: Array = []         # [{node: Node3D, base_h: float}]
+var _mèche: Node3D
+var _halo: MeshInstance3D
+var _afterimages: Array = []  # 4 quads de traînée de dash
+var _segment_echarpe: Array = []   # 8 boîtes (ruban scarf)
+var _mat_corps: StandardMaterial3D
+var _mat_salo: StandardMaterial3D
+var _mat_cheveux: StandardMaterial3D
+var _mat_echarpe: StandardMaterial3D
+var _mat_yeux: StandardMaterial3D
+var _mat_chapeau: StandardMaterial3D
+var _tps := 0.0
+
+func construire(joueur_2d: Node2D) -> void:
+	_j = joueur_2d
+	var sk: Dictionary = Donnees.skin_actif()
+	_mat_corps = _mat(_couleur_peau(sk, "corps", "#f4f6ff"), 0.65)
+	_mat_salo = _mat(_couleur_peau(sk, "salopette", "#3d7bff"), 0.75)
+	_mat_cheveux = _mat(_couleur_peau(sk, "cheveux", "#8a4a3a"), 0.8)
+	_mat_echarpe = _mat(_couleur_peau(sk, "echarpe", "#ff5b6a"), 0.7)
+	_mat_yeux = _mat(Color("#20243a"), 0.5)
+	_mat_chapeau = _mat(_couleur_peau(sk, "chapeau", "#c8a24a"), 0.7)
+
+	_racine = Node3D.new()
+	_racine.name = "Racine"
+	add_child(_racine)
+
+	# --- jambes (ancrage hanche, pendule en rotation.x… vu de profil :
+	# rotation.z latéral impossible → balancement en rotation.x qui
+	# donne la profondeur de marche à la caméra de profil) ---
+	var pw := float(Donnees.pw) / PXU        # 1.4
+	var ph := float(Donnees.ph) / PXU        # 2.2
+	_jambe_g = _creer_jambe(_mat_corps, -pw * 0.28)
+	_jambe_d = _creer_jambe(_mat_corps, pw * 0.28)
+	_racine.add_child(_jambe_g)
+	_racine.add_child(_jambe_d)
+
+	# --- corps : capsule lisse + salopette (bas) ---
+	var corps := MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = pw * 0.5
+	cap.height = ph * 0.72
+	corps.mesh = cap
+	corps.position = Vector3(0.0, ph * 0.62, 0.0)
+	corps.material_override = _mat_corps
+	_racine.add_child(corps)
+	var salo := MeshInstance3D.new()
+	var sc := CapsuleMesh.new()
+	sc.radius = pw * 0.52
+	sc.height = ph * 0.5
+	salo.mesh = sc
+	salo.position = Vector3(0.0, ph * 0.42, 0.0)
+	salo.material_override = _mat_salo
+	_racine.add_child(salo)
+
+	# --- bras (pendule opposé aux jambes) ---
+	_bras_g = _creer_bras(_mat_corps, -pw * 0.55)
+	_bras_d = _creer_bras(_mat_corps, pw * 0.55)
+	_racine.add_child(_bras_g)
+	_racine.add_child(_bras_d)
+
+	# --- tête + cheveux + yeux ---
+	_tete = Node3D.new()
+	_tete.position = Vector3(0.0, ph * 0.98, 0.0)
+	_racine.add_child(_tete)
+	var crane := MeshInstance3D.new()
+	var sp := SphereMesh.new()
+	sp.radius = pw * 0.42
+	sp.height = pw * 0.84
+	sp.radial_segments = 14
+	sp.rings = 10
+	crane.mesh = sp
+	crane.material_override = _mat_corps
+	_tete.add_child(crane)
+	var calotte := MeshInstance3D.new()
+	var cal := SphereMesh.new()
+	cal.radius = pw * 0.45
+	cal.height = pw * 0.55
+	cal.radial_segments = 14
+	cal.rings = 6
+	calotte.mesh = cal
+	calotte.position = Vector3(0.0, pw * 0.18, 0.0)
+	calotte.material_override = _mat_cheveux
+	_tete.add_child(calotte)
+	# mèche avant (côté regard)
+	_mèche = MeshInstance3D.new()
+	var meche := BoxMesh.new()
+	meche.size = Vector3(0.14, 0.22, 0.14)
+	_mèche.mesh = meche
+	_mèche.position = Vector3(0.0, pw * 0.1, pw * 0.42)
+	_mèche.material_override = _mat_cheveux
+	_tete.add_child(_mèche)
+	# yeux (clignement lent : identique au 2D, sin(tps*1.1+2.0))
+	for ox in [-0.14, 0.14]:
+		var oeil := MeshInstance3D.new()
+		var oe := BoxMesh.new()
+		oe.size = Vector3(0.1, 0.18, 0.06)
+		oeil.mesh = oe
+		oeil.position = Vector3(ox, 0.02, pw * 0.4)
+		oeil.material_override = _mat_yeux
+		_tete.add_child(oeil)
+		_yeux.append({"node": oeil, "base_h": 1.0})
+
+	# --- chapeau (skin « Tenue de l'Ancien » ; null = pas de chapeau) ---
+	var v_chapeau: Variant = sk.get("chapeau", null)
+	if v_chapeau != null and String(v_chapeau) != "":
+		var bord := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = pw * 0.75
+		bm.bottom_radius = pw * 0.75
+		bm.height = 0.06
+		bm.radial_segments = 16
+		bord.mesh = bm
+		bord.position = Vector3(0.0, pw * 0.42, 0.0)
+		bord.material_override = _mat_chapeau
+		_tete.add_child(bord)
+		var couronne := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = pw * 0.42
+		cm.bottom_radius = pw * 0.46
+		cm.height = 0.34
+		cm.radial_segments = 16
+		couronne.mesh = cm
+		couronne.position = Vector3(0.0, pw * 0.6, 0.0)
+		couronne.material_override = _mat_chapeau
+		_tete.add_child(couronne)
+
+	# --- halo de présence sous les pieds (comme le 2D) ---
+	_halo = MeshInstance3D.new()
+	_halo.mesh = Tex3DScript.quad(3.4, 3.4)
+	_halo.material_override = _mat_add_unshade(Tex3DScript.halo(64, 0.9),
+		Color(1.0, 0.95, 0.8, 0.10))
+	_halo.position = Vector3(0.0, 0.05, -0.4)
+	_racine.add_child(_halo)
+
+	# --- afterimages de dash (4 traînées, comme le 2D) ---
+	for k in range(4):
+		var ai := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(pw * 1.1, ph * 0.72)
+		ai.mesh = q
+		ai.material_override = _mat_add_unshade(null, Color("#cfeeff", 0.0))
+		ai.visible = false
+		add_child(ai)
+		_afterimages.append(ai)
+
+	# --- écharpe : ruban 8 segments (repère MONDE, pas racine) ---
+	for i in range(8):
+		var seg := MeshInstance3D.new()
+		var sb := BoxMesh.new()
+		sb.size = Vector3(0.3, 0.06, 0.06)
+		seg.mesh = sb
+		seg.material_override = _mat_echarpe
+		seg.visible = false
+		add_child(seg)
+		_segment_echarpe.append(seg)
+
+# --- helpers de construction ---
+
+func _creer_jambe(col: StandardMaterial3D, ox: float) -> Node3D:
+	# nœud pivot à la hanche ; la boîte descend en -y local
+	var pivot := Node3D.new()
+	pivot.position = Vector3(ox, 0.5, 0.0)
+	var m := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.22, 0.55, 0.22)
+	m.mesh = bm
+	m.position = Vector3(0.0, -0.27, 0.0)
+	m.material_override = col
+	pivot.add_child(m)
+	return pivot
+
+func _creer_bras(col: StandardMaterial3D, ox: float) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.position = Vector3(ox, 1.35, 0.0)
+	var m := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.16, 0.5, 0.16)
+	m.mesh = bm
+	m.position = Vector3(0.0, -0.24, 0.0)
+	m.material_override = col
+	pivot.add_child(m)
+	return pivot
+
+# couleur de skin tolérante aux null (ex. «chapeau» : null = absent)
+func _couleur_peau(sk: Dictionary, cle: String, defaut: String) -> Color:
+	var v: Variant = sk.get(cle, null)
+	if v == null or String(v) == "":
+		return Utl.hc(defaut)
+	return Utl.hc(str(v))
+
+func _mat(couleur: Color, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = couleur
+	m.roughness = rough
+	m.metallic = 0.0
+	return m
+
+func _mat_add_unshade(tex: Texture2D, col: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = tex
+	m.albedo_color = col
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	return m
+
+# ============================================================
+# Miroir par frame (appelé par niveau_3d._process)
+# ============================================================
+
+func miroir(delta: float) -> void:
+	if _j == null or _racine == null:
+		return
+	_tps += delta
+	var pw := float(Donnees.pw) / PXU
+	var ph := float(Donnees.ph) / PXU
+
+	# ---- mort : fondu + rotation, puis masqué ----
+	if _j.mort:
+		# mort_t est incrémenté par le cerveau (niveau.gd) — lecture seule ici
+		var t: float = clampf(float(_j.mort_t) / 0.7, 0.0, 1.0)
+		_racine.rotation.z += delta * 6.0
+		_racine.rotation.x += delta * 3.0
+		_racine.position.y += delta * 1.5 * t
+		_appliquer_alpha(1.0 - t)
+		if t >= 1.0:
+			_racine.visible = false
+			_masquer_echarpe()
+		for ai in _afterimages:
+			ai.visible = false
+		return
+
+	_racine.visible = true
+	_racine.rotation.z = 0.0
+	_racine.rotation.x = 0.0
+	_appliquer_alpha(1.0)
+
+	# ---- ancrage pieds + inclinaison + squash (formules 2D, signe y -) ----
+	var cx: float = (float(_j.x) + float(Donnees.pw) * 0.5) / PXU
+	var pieds_y: float = -(float(_j.y) + float(Donnees.ph)) / PXU
+	_racine.position = Vector3(cx, pieds_y, 0.6)
+	var tilt := 0.0
+	if _j.etat == "dash":
+		tilt = _j.dash_dx * 0.14
+	elif _j.au_sol:
+		if abs(_j.vx) > 40.0:
+			tilt = float(_j.face) * 0.08
+	else:
+		tilt = clampf(_j.vx * 0.00012, -0.1, 0.1)
+	_racine.rotation.z = -tilt
+	_racine.scale = Vector3(_j.squash_x, _j.squash_y, 1.0)
+
+	# ---- regard : léger lacet vers la caméra + mèche côté face ----
+	_tete.rotation.y = -float(_j.face) * 0.35
+	if _mèche != null:
+		_mèche.position.x = float(_j.face) * pw * 0.1
+
+	# ---- jambes : pendule de course sin(tps*16) (comme le 2D) ----
+	var amp_jambes := 0.0
+	var amp_bras := 0.0
+	if _j.au_sol and abs(_j.vx) > 30.0:
+		amp_jambes = sin(_tps * 16.0) * 0.62
+		amp_bras = -amp_jambes
+	elif not _j.au_sol:
+		# pose air : jambes repliées, bras levés
+		amp_jambes = 0.3 if _j.vy < 0.0 else -0.25
+		amp_bras = -0.5
+	_jambe_g.rotation.x = amp_jambes
+	_jambe_d.rotation.x = -amp_jambes
+	_bras_g.rotation.x = amp_bras
+	_bras_d.rotation.x = -amp_bras
+	if _j.etat == "dash":
+		# étirement directionnel du dash
+		_racine.scale.x *= 1.25
+		_racine.scale.y *= 0.85
+
+	# ---- yeux : clignement lent (identique au 2D) ----
+	var eh := 1.0 if sin(_tps * 1.1 + 2.0) > 0.982 else 0.05
+	for e in _yeux:
+		(e["node"] as Node3D).scale.y = eh
+
+	# ---- écharpe : ruban monde depuis la traînée scarf[] ----
+	_maj_echarpe()
+
+	# ---- afterimages de dash ----
+	_maj_afterimages()
+
+func _maj_echarpe() -> void:
+	var scarf: Array = _j.scarf
+	if scarf.size() < 2:
+		_masquer_echarpe()
+		return
+	var n := scarf.size()
+	for i in range(_segment_echarpe.size()):
+		var seg := _segment_echarpe[i] as MeshInstance3D
+		if i >= n - 1:
+			seg.visible = false
+			continue
+		var a: Vector2 = scarf[i]
+		var b: Vector2 = scarf[i + 1]
+		var pa := Vector3(a.x / PXU, -a.y / PXU, 0.5)
+		var pb := Vector3(b.x / PXU, -b.y / PXU, 0.5)
+		var milieu: Vector3 = (pa + pb) * 0.5
+		var dir: Vector3 = pb - pa
+		var lg := dir.length()
+		if lg < 0.001:
+			seg.visible = false
+			continue
+		seg.visible = true
+		seg.position = milieu
+		seg.scale = Vector3(lg / 0.3, 1.0, 1.0)
+		if abs(dir.x) > 0.001:
+			seg.rotation.z = atan2(-dir.y, dir.x)
+		else:
+			seg.rotation.z = PI * 0.5
+		# épaisseur décroissante (comme le 2D : 5.0 → 1.8 px)
+		var ep := 5.0 - (float(i) / float(n)) * 3.2
+		seg.scale.y = ep / 5.0
+		seg.scale.z = ep / 5.0
+
+func _masquer_echarpe() -> void:
+	for seg in _segment_echarpe:
+		(seg as MeshInstance3D).visible = false
+
+func _maj_afterimages() -> void:
+	var actif: bool = _j.etat == "dash"
+	for k in range(_afterimages.size()):
+		var ai := _afterimages[k] as MeshInstance3D
+		if not actif:
+			ai.visible = false
+			continue
+		ai.visible = true
+		var off := (7.0 + float(k + 1) * 9.0) / PXU
+		ai.position = Vector3(_racine.position.x - float(_j.dash_dx) * off,
+			_racine.position.y + 0.8 + float(_j.dash_dy) * off * 0.3,
+			0.45 - float(k) * 0.02)
+		var al := 0.30 - float(k) * 0.06
+		(ai.material_override as StandardMaterial3D).albedo_color = \
+			Color(0.81, 0.93, 1.0, al)
+
+func _appliquer_alpha(a: float) -> void:
+	var mats: Array = [_mat_corps, _mat_salo, _mat_cheveux, _mat_echarpe,
+		_mat_yeux, _mat_chapeau]
+	for m in mats:
+		if a >= 1.0:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		else:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_color.a = a
