@@ -41,6 +41,13 @@ var _mat_yeux: StandardMaterial3D
 var _mat_chapeau: StandardMaterial3D
 var _tps := 0.0
 
+# --- mode « carte sprite » : sheets Jacques peints (joueur.gd §3 ter) ---
+var _mode_carte := false
+var _anim_cerveau: AnimatedSprite2D
+var _pivot_carte: Node3D       # ancrage pieds (position + inclinaison)
+var _quad_carte: MeshInstance3D
+var _mat_carte: StandardMaterial3D
+
 func construire(joueur_2d: Node2D) -> void:
 	_j = joueur_2d
 	var sk: Dictionary = Donnees.skin_actif()
@@ -170,6 +177,7 @@ func construire(joueur_2d: Node2D) -> void:
 		q.size = Vector2(pw * 1.1, ph * 0.72)
 		ai.mesh = q
 		ai.material_override = _mat_add_unshade(null, Color("#cfeeff", 0.0))
+		ai.material_override.cull_mode = BaseMaterial3D.CULL_DISABLED
 		ai.visible = false
 		add_child(ai)
 		_afterimages.append(ai)
@@ -184,6 +192,41 @@ func construire(joueur_2d: Node2D) -> void:
 		seg.visible = false
 		add_child(seg)
 		_segment_echarpe.append(seg)
+
+	_detecter_mode_carte()
+
+# ============================================================
+# Mode « carte sprite » : si le cerveau a ses sheets peints
+# (AnimatedSprite2D « SpriteJacques »), la carte 3D miroite
+# directement animation + frame + transform du 2D — zéro logique
+# dupliquée, fidélité d'art pixel-perfect. Repli : rig blocs.
+# ============================================================
+
+func _detecter_mode_carte() -> void:
+	var a: Variant = _j.get("_anim")
+	if not (a is AnimatedSprite2D):
+		return
+	var anim := a as AnimatedSprite2D
+	if anim.sprite_frames == null:
+		return
+	_mode_carte = true
+	_anim_cerveau = anim
+	_racine.visible = false          # rig blocs masqué (écharpe/halo conservés)
+	# halo : re-parenté au monde (il suit la carte, pas la racine cachée)
+	_racine.remove_child(_halo)
+	add_child(_halo)
+	_pivot_carte = Node3D.new()
+	_pivot_carte.name = "PivotCarte"
+	add_child(_pivot_carte)
+	_quad_carte = MeshInstance3D.new()
+	_quad_carte.name = "Carte"
+	var q := QuadMesh.new()
+	q.size = Vector2(96.0, 96.0)     # cellule des sheets (px)
+	_quad_carte.mesh = q
+	_mat_carte = _mat_add_unshade(null, Color(1.0, 1.0, 1.0, 1.0))
+	_mat_carte.cull_mode = BaseMaterial3D.CULL_DISABLED   # flip par échelle négative
+	_quad_carte.material_override = _mat_carte
+	_pivot_carte.add_child(_quad_carte)
 
 # --- helpers de construction ---
 
@@ -243,6 +286,11 @@ func miroir(delta: float) -> void:
 	if _j == null or _racine == null:
 		return
 	_tps += delta
+	if _mode_carte:
+		_miroir_carte(delta)
+		_maj_echarpe()
+		_maj_afterimages()
+		return
 	var pw := float(Donnees.pw) / PXU
 	var ph := float(Donnees.ph) / PXU
 
@@ -316,6 +364,44 @@ func miroir(delta: float) -> void:
 	# ---- afterimages de dash ----
 	_maj_afterimages()
 
+# ---- miroir du mode carte : lit transform/animation/frame du 2D ----
+
+func _miroir_carte(delta: float) -> void:
+	var a := _anim_cerveau
+	if a == null or a.sprite_frames == null:
+		return
+	# frame courante (l'AnimatedSprite2D du cerveau avance tout seul)
+	var tex: Texture2D = a.sprite_frames.get_frame_texture(a.animation, a.frame)
+	if tex != null and _mat_carte.albedo_texture != tex:
+		_mat_carte.albedo_texture = tex
+	# mort : rotation + montée + fondu (mêmes effets que le rig blocs)
+	if _j.mort:
+		var t: float = clampf(float(_j.mort_t) / 0.7, 0.0, 1.0)
+		_quad_carte.rotation.z += delta * 6.0
+		_pivot_carte.position.y += delta * 1.5 * t
+		_mat_carte.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_mat_carte.albedo_color.a = 1.0 - t
+		for ai in _afterimages:
+			ai.visible = false
+		return
+	_mat_carte.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat_carte.albedo_color.a = 1.0
+	_quad_carte.rotation.z = 0.0
+	# transform 2D déjà combiné (ancre pieds + tilt + squash) du cerveau
+	var t2: Transform2D = a.transform
+	var sc: Vector2 = t2.get_scale()
+	var origin: Vector2 = t2.origin
+	_pivot_carte.position = Vector3(origin.x / PXU, -origin.y / PXU, Z_CARTE)
+	_pivot_carte.rotation.z = -t2.get_rotation()
+	var fx := -1.0 if a.flip_h else 1.0
+	_quad_carte.scale = Vector3(fx * sc.x / PXU, sc.y / PXU, 1.0)
+	# centre de la cellule 96 px : baseline pieds à y=90 → +42 px au-dessus
+	_quad_carte.position = Vector3(0.0, 42.0 * sc.y / PXU, 0.0)
+	# halo au sol, sous la carte
+	var cx: float = (float(_j.x) + float(Donnees.pw) * 0.5) / PXU
+	var pieds_y: float = -(float(_j.y) + float(Donnees.ph)) / PXU
+	_halo.position = Vector3(cx, pieds_y + 0.05, 0.2)
+
 func _maj_echarpe() -> void:
 	var scarf: Array = _j.scarf
 	if scarf.size() < 2:
@@ -353,8 +439,12 @@ func _masquer_echarpe() -> void:
 	for seg in _segment_echarpe:
 		(seg as MeshInstance3D).visible = false
 
+const Z_CARTE := 0.6    # plan de la carte sprite (devant les sols)
+
 func _maj_afterimages() -> void:
 	var actif: bool = _j.etat == "dash"
+	var base: Vector3 = _pivot_carte.position if _mode_carte else _racine.position
+	var tex: Texture2D = _mat_carte.albedo_texture if _mode_carte else null
 	for k in range(_afterimages.size()):
 		var ai := _afterimages[k] as MeshInstance3D
 		if not actif:
@@ -362,12 +452,14 @@ func _maj_afterimages() -> void:
 			continue
 		ai.visible = true
 		var off := (7.0 + float(k + 1) * 9.0) / PXU
-		ai.position = Vector3(_racine.position.x - float(_j.dash_dx) * off,
-			_racine.position.y + 0.8 + float(_j.dash_dy) * off * 0.3,
+		ai.position = Vector3(base.x - float(_j.dash_dx) * off,
+			base.y + 0.8 + float(_j.dash_dy) * off * 0.3,
 			0.45 - float(k) * 0.02)
 		var al := 0.30 - float(k) * 0.06
-		(ai.material_override as StandardMaterial3D).albedo_color = \
-			Color(0.81, 0.93, 1.0, al)
+		var m := ai.material_override as StandardMaterial3D
+		m.albedo_color = Color(0.81, 0.93, 1.0, al)
+		if tex != null:
+			m.albedo_texture = tex    # fantômes = frame courante du sprite
 
 func _appliquer_alpha(a: float) -> void:
 	var mats: Array = [_mat_corps, _mat_salo, _mat_cheveux, _mat_echarpe,
