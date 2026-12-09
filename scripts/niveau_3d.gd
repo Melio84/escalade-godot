@@ -114,6 +114,11 @@ var _mm_parts: MultiMesh      # particules du cerveau (miroir MultiMesh)
 var _mm_motes: MultiMesh      # motes dorées de la porte
 var _nuages: Array = []       # [{node: Node3D, v: float, dy: float}]
 var _forme_crete: float = 0.5 # 0 = dunes douces, 1 = sommets dentelés
+# profil de crête lissé partagé (maillage roche + liseré peint)
+var _prof_x0 := 0.0
+var _prof_pas := 0.2
+var _prof_h: Array = []        # y monde lissé par échantillon
+var _prof_ok: Array = []       # échantillon sur un solide
 var _mm_meteo: MultiMesh        # météo ambiante (neige/pluie/feuilles/poussière)
 var _meteo_data: Array = []     # [{x, y, z, v, phase, sc}]
 var _meteo_type := ""
@@ -231,6 +236,8 @@ func _construire_monde() -> void:
 	_creer_terrains(theme)
 	_creer_vegetation(theme)
 	_creer_nuages(theme)
+	_creer_rayons(theme)
+	_creer_brume(theme)
 	_creer_meteo(theme)
 	_creer_piques()
 	_creer_haricots()
@@ -461,6 +468,16 @@ func _creer_terrains(theme: Dictionary) -> void:
 		mat_org.vertex_color_use_as_albedo = true
 		mat_org.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var col_org_bas := Utl.assombrir(col_corps, 0.5)
+	# passe 1 : segments d'arête (non glace) + profil lissé partagé
+	# entre le maillage roche et la ligne d'arête peinte
+	var liserets: Array = []
+	for s in _cerveau.solides:
+		var r0: Rect2 = s["r"]
+		if not bool(s.get("glace", false)):
+			liserets.append({"x0": float(r0.position.x) / PXU,
+				"x1": float(r0.end.x) / PXU,
+				"y": float(r0.position.y) / PXU})
+	_creer_profil(liserets)
 	for s in _cerveau.solides:
 		var r: Rect2 = s["r"]
 		var glace := bool(s.get("glace", false))
@@ -492,21 +509,113 @@ func _creer_terrains(theme: Dictionary) -> void:
 			mi.position = Vector3((r.position.x + r.size.x * 0.5) / PXU,
 				-(r.position.y + r.size.y * 0.5) / PXU, z - profondeur * 0.5)
 			mi.material_override = mat_corps
+		# pas d'ombres portées : le soleil rasant projetait les marches
+		# du jitter organique en fentes noires sur le cap avant
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		racine.add_child(mi)
-		# liseré supérieur clair : la surface praticable se lit d'un coup d'œil
-		var trim := MeshInstance3D.new()
-		var tb := BoxMesh.new()
-		# hauteur 0.36 : couvre le jitter vertical du champ (≤ 0.30)
-		tb.size = Vector3(r.size.x / PXU + 0.04, 0.36, profondeur + 0.08)
-		trim.mesh = tb
-		# position absolue (indépendante du repère du mesh organique)
-		trim.position = Vector3((r.position.x + r.size.x * 0.5) / PXU,
-			-r.position.y / PXU - 0.15, z)
-		trim.material_override = mat_glace if glace else mat_bord
-		# le liseré est devant la roche (z+) : avec le soleil rasant il
-		# projeterait une bande d'ombre de ~2 u sur le cap avant
-		trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		racine.add_child(trim)
+		if glace:
+			# blocs de glace : marches nettes assumées (DA glace)
+			var trim := MeshInstance3D.new()
+			var tb := BoxMesh.new()
+			# hauteur 0.36 : couvre le jitter vertical du champ (≤ 0.30)
+			tb.size = Vector3(r.size.x / PXU + 0.04, 0.36, profondeur + 0.08)
+			trim.mesh = tb
+			trim.position = Vector3((r.position.x + r.size.x * 0.5) / PXU,
+				-r.position.y / PXU - 0.15, z)
+			trim.material_override = mat_glace
+			trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			racine.add_child(trim)
+	# ligne d'arête peinte : remplace les marches par Rect2 du 2D
+	_creer_lisere(racine, mat_bord)
+
+
+func _creer_profil(runs: Array) -> void:
+	# Profil de crête échantillonné (0.2 u) puis lissé par moyenne
+	# glissante : remplace les marches dures des Rect2 par une ligne
+	# d'horizon continue, partagée par la roche et le liseré.
+	_prof_h.clear()
+	_prof_ok.clear()
+	if runs.is_empty():
+		return
+	var xa0 := 1e9
+	var xb0 := -1e9
+	for rr in runs:
+		xa0 = minf(xa0, float(rr["x0"]))
+		xb0 = maxf(xb0, float(rr["x1"]))
+	_prof_x0 = xa0
+	var n := int((xb0 - xa0) / _prof_pas) + 1
+	var hs: Array = []
+	var ok: Array = []
+	for i in n:
+		var x := xa0 + float(i) * _prof_pas
+		var h := -1.0
+		for rr in runs:
+			if x >= float(rr["x0"]) and x < float(rr["x1"]):
+				h = float(rr["y"])
+				break
+		ok.append(h > -0.5)
+		hs.append(-h)
+	for _p in 2:
+		var hs2: Array = hs.duplicate()
+		for i in n:
+			if not bool(ok[i]):
+				continue
+			var s := 0.0
+			var c := 0
+			for j in [i - 2, i - 1, i, i + 1, i + 2]:
+				if j >= 0 and j < n and bool(ok[j]):
+					s += float(hs[j])
+					c += 1
+			if c > 0:
+				hs2[i] = s / float(c)
+		hs = hs2
+	_prof_h = hs
+	_prof_ok = ok
+
+
+func _y_profil(x: float, fallback: float) -> float:
+	# y monde lissé du profil au x donné (interpolé)
+	var f := (x - _prof_x0) / _prof_pas
+	var i := int(floor(f))
+	if i < 0 or i >= _prof_h.size() - 1:
+		return fallback
+	if not bool(_prof_ok[i]) or not bool(_prof_ok[i + 1]):
+		return fallback
+	return lerpf(float(_prof_h[i]), float(_prof_h[i + 1]), f - float(i))
+
+
+func _creer_lisere(racine: Node3D, mat: StandardMaterial3D) -> void:
+	# Ruban d'arête suivant le profil lissé : face avant + lèvre
+	# supérieure, un seul mesh pour tout le niveau.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in _prof_h.size() - 1:
+		if not (bool(_prof_ok[i]) and bool(_prof_ok[i + 1])):
+			continue
+		var xa := _prof_x0 + float(i) * _prof_pas
+		var xb := xa + _prof_pas
+		var ya: float = _prof_h[i]
+		var yb: float = _prof_h[i + 1]
+		# face avant (+Z) : winding inversé — gl_compat dérive la normale
+		# du winding et [TL, BL, BR] donnait une normale -Z (face culled)
+		st.add_vertex(Vector3(xa, ya, 0.12))
+		st.add_vertex(Vector3(xb, yb - 0.42, 0.12))
+		st.add_vertex(Vector3(xa, ya - 0.42, 0.12))
+		st.add_vertex(Vector3(xa, ya, 0.12))
+		st.add_vertex(Vector3(xb, yb, 0.12))
+		st.add_vertex(Vector3(xb, yb - 0.42, 0.12))
+		# lèvre supérieure horizontale (+Y)
+		st.add_vertex(Vector3(xa, ya, 0.12))
+		st.add_vertex(Vector3(xb, yb, -0.33))
+		st.add_vertex(Vector3(xb, yb, 0.12))
+		st.add_vertex(Vector3(xa, ya, 0.12))
+		st.add_vertex(Vector3(xa, ya, -0.33))
+		st.add_vertex(Vector3(xb, yb, -0.33))
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	racine.add_child(mi)
 
 # ---- végétation : touffes d'herbe au sommet des plateformes ----
 # Miroir 3D du Fond 2D (touffes le long de l'arête, 3-7 lames de
@@ -622,6 +731,50 @@ func _creer_nuages(theme: Dictionary) -> void:
 		_nuages.append({"node": mi, "v": 0.25 + Utl.hachoir(k * 13.1) * 0.5,
 			"dy": 7.0 + Utl.hachoir(k * 11.7) * 9.0})
 
+func _creer_rayons(theme: Dictionary) -> void:
+	# Rayons de soleil obliques (quads halo additifs très alpha) :
+	# effet « volumétrique » façon Retold sans post-process.
+	var style := String(theme.get("style", "roche"))
+	if style in ["grotte", "chateau", "nuage"]:
+		return
+	var soleil: Color = Utl.hc(theme.get("soleil", "#ffd9a0"))
+	var tex := Tex3DScript.halo(64, 0.9)
+	for k in 4:
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(3.0 + Utl.hachoir(k * 4.1) * 3.0, 60.0)
+		mi.mesh = q
+		mi.material_override = _mat_unshade(tex,
+			Color(soleil.r, soleil.g, soleil.b, 0.09))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.rotation.z = 0.5
+		_monde.add_child(mi)
+		_nuages.append({"node": mi, "v": 0.02,
+			"dy": 12.0 + Utl.hachoir(k * 6.3) * 4.0})
+
+func _creer_brume(theme: Dictionary) -> void:
+	# Bandes de brume horizontales au pied des collines lointaines :
+	# profondeur atmosphérique (les plans lointains respirent).
+	var style := String(theme.get("style", "roche"))
+	if style in ["grotte", "chateau"]:
+		return
+	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
+	var col := Utl.melanger(Utl.hc(ciel[1]), Utl.hc(ciel[2]), 0.5)
+	var tex := Tex3DScript.halo(64, 0.9)
+	for k in 3:
+		var mi := MeshInstance3D.new()
+		var q := QuadMesh.new()
+		q.size = Vector2(90.0, 6.0 + float(k) * 2.0)
+		mi.mesh = q
+		mi.material_override = _mat_unshade(tex,
+			Color(col.r, col.g, col.b, 0.12))
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = Vector3(-40.0 + Utl.hachoir(k * 5.7) * 80.0,
+			0.0, -30.0 - float(k) * 6.0)
+		_monde.add_child(mi)
+		_nuages.append({"node": mi, "v": 0.06 + float(k) * 0.02,
+			"dy": -3.0 - float(k) * 2.5})
+
 func _creer_meteo(theme: Dictionary) -> void:
 	# météo ambiante 3D par thème (le 2D ne la dessine pas) : neige qui
 	# tombe, pluie en gouttes, feuilles qui dérivent, poussière lente.
@@ -735,11 +888,21 @@ func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
 	var yb := -r.end.y / PXU
 	var lh := yt - yb
 	var pas := 0.5
+	var yt0 := _y_profil(x0, yt)
+	var yt1 := _y_profil(x1, yt)
 	var pts: Array = []
 	_bord(pts, Vector2(x0, yb), Vector2(x1, yb), pas)
-	_bord(pts, Vector2(x1, yb), Vector2(x1, yt), pas)
-	_bord(pts, Vector2(x1, yt), Vector2(x0, yt), pas)
-	_bord(pts, Vector2(x0, yt), Vector2(x0, yb), pas)
+	_bord(pts, Vector2(x1, yb), Vector2(x1, yt1), pas)
+	# arête supérieure : suit le profil lissé (sinon les coins de
+	# roche dépasseraient au-dessus de la ligne d'arête peinte)
+	var ntop := maxi(2, int((x1 - x0) / pas))
+	for i in ntop:
+		var x := lerpf(x1, x0, float(i) / float(ntop))
+		var pp := Vector2(x, _y_profil(x, yt))
+		# jitter vertical uniquement : le jitter horizontal inversait
+		# l'ordre des points d'arête → slivers noirs dans l'éventail
+		pts.append(pp + Vector2(0.0, _dep_roche(pp).y))
+	_bord(pts, Vector2(x0, yt0), Vector2(x0, yb), pas)
 	var cen := Vector2((x0 + x1) * 0.5, (yt + yb) * 0.5)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
