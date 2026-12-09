@@ -286,6 +286,23 @@ func miroir(delta: float) -> void:
 	if _j == null or _racine == null:
 		return
 	_tps += delta
+	# ---- poussière façon Rayman : atterrissage, foulées, dash ----
+	var cx0 := (float(_j.x) + float(Donnees.pw) * 0.5) / PXU
+	var py0 := -(float(_j.y) + float(Donnees.ph)) / PXU
+	if _j.au_sol and not _etait_sol:
+		_pousser(cx0, py0, 6, 1.4)
+	elif _j.au_sol and absf(_j.vx) > 60.0:
+		_t_pas += delta
+		if _t_pas >= 0.13:
+			_t_pas = 0.0
+			_pousser(cx0 - float(_j.face) * 0.25, py0, 1, 0.8)
+	else:
+		_t_pas = 0.0
+	if _j.etat == "dash" and _prev_etat != "dash":
+		_pousser(cx0, py0, 8, 1.6)
+	_etait_sol = bool(_j.au_sol)
+	_prev_etat = String(_j.etat)
+	_maj_poussiere(delta)
 	if _mode_carte:
 		_miroir_carte(delta)
 		_maj_echarpe()
@@ -363,6 +380,80 @@ func miroir(delta: float) -> void:
 
 	# ---- afterimages de dash ----
 	_maj_afterimages()
+
+# ---- poussière d'impact (pouffs MultiMesh, alpha (1-t)²) ----
+
+var _mm_poussiere: MultiMesh
+var _pds: Array = []          # [{x, y, vx, vy, vie, duree, sc}]
+var _t_pas := 0.0
+var _etait_sol := true
+var _prev_etat := "normal"
+
+func _creer_poussiere() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mat := _mat_add_unshade(Tex3DScript.halo(32, 0.8),
+		Color(1.0, 1.0, 1.0, 0.5))
+	mat.vertex_color_use_as_albedo = true
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = quad
+	mm.instance_count = 64
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Poussiere3D"
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	_mm_poussiere = mm
+	var nul := Transform3D(Basis(), Vector3(0.0, -9999.0, 0.0))
+	for i in 64:
+		mm.set_instance_transform(i, nul)
+		mm.set_instance_color(i, Color(1.0, 1.0, 1.0, 0.0))
+
+func _pousser(x: float, y: float, n: int, force: float) -> void:
+	for i in n:
+		if _pds.size() >= 64:
+			_pds.remove_at(0)
+		_pds.append({
+			"x": x + randf_range(-0.2, 0.2),
+			"y": y + randf_range(0.0, 0.15),
+			"vx": randf_range(-0.6, 0.6) * force,
+			"vy": randf_range(0.2, 0.8) * force,
+			"vie": 0.0,
+			"duree": 0.45 + randf() * 0.3,
+			"sc": 0.25 + randf() * 0.2,
+		})
+
+func _maj_poussiere(delta: float) -> void:
+	if _mm_poussiere == null:
+		_creer_poussiere()
+	var nul := Transform3D(Basis(), Vector3(0.0, -9999.0, 0.0))
+	var i := 0
+	while i < 64:
+		if i < _pds.size():
+			var d: Dictionary = _pds[i]
+			d["vie"] = float(d["vie"]) + delta
+			var t: float = float(d["vie"]) / float(d["duree"])
+			if t >= 1.0:
+				_pds.remove_at(i)
+				_mm_poussiere.set_instance_transform(i, nul)
+				continue
+			d["x"] = float(d["x"]) + float(d["vx"]) * delta
+			d["y"] = float(d["y"]) + float(d["vy"]) * delta
+			d["vx"] = float(d["vx"]) * (1.0 - 2.0 * delta)
+			d["vy"] = float(d["vy"]) * (1.0 - 2.0 * delta)
+			var sc := float(d["sc"]) * (0.6 + t * 1.6)
+			var a := (1.0 - t) * (1.0 - t) * 0.5
+			var tr := Transform3D(Basis(),
+				Vector3(float(d["x"]), float(d["y"]), 0.3))
+			_mm_poussiere.set_instance_transform(i,
+				tr.scaled_local(Vector3(sc, sc, 1.0)))
+			_mm_poussiere.set_instance_color(i, Color(1.0, 1.0, 1.0, a))
+		else:
+			_mm_poussiere.set_instance_transform(i, nul)
+		i += 1
 
 # ---- miroir du mode carte : lit transform/animation/frame du 2D ----
 
