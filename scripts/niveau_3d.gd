@@ -1430,9 +1430,14 @@ func _maj_monde_vivant(_delta: float) -> void:
 			_mm_spores.set_instance_color(i, Color(c.r, c.g, c.b, tw * 0.8))
 	if _lum_rim != null and _cerveau.joueur != null:
 		var j: Node2D = _cerveau.joueur
+		# RimChaud DERRIÈRE le joueur (z -1.7 au lieu de +2.2) : placé
+		# devant (côté caméra) il sur-exposait la peau crème de Jacques
+		# jusqu'au blanc (visage sans yeux lisibles). Derrière, il fait un
+		# vrai rim chaud sur les épaules/cheveux sans toucher le visage.
+		# Helper 3D modifié pour le rendu Jacques — consigné au journal.
 		_lum_rim.position = Vector3(
 			(float(j.x) + float(Donnees.pw) * 0.5) / PXU + 1.6,
-			-(float(j.y) + float(Donnees.ph) * 0.5) / PXU + 0.9, 2.2)
+			-(float(j.y) + float(Donnees.ph) * 0.5) / PXU + 0.9, -1.7)
 
 func _creer_joueur() -> void:
 	_joueur3d = Joueur3DScript.new()

@@ -401,3 +401,40 @@ idle, particules, dash) avant tout le reste. Document de passation créé :
 ressemblance + particules/dash, file d'attente différée dont le scintillement
 de l'arrière-plan éveil et le rendu des plateformes, protocole captures,
 pièges, definition of done). Prochain lot = ce document, dans l'ordre.
+
+2026-12-10 (nuit 3, lot « Jacques parfait » exécuté — brief
+`PROMPT-JACQUES-PARFAIT-2026-12-10.md`) : rendu 3D/2.5D de Jacques
+réélancé d'après le dessin idle. FAIT (`joueur_3d.gd`) : (1) proportions
+tête ≈ 1/6 (crâne pw*0.13, cou peau ajouté, tête pivot y=1.98), torse
+capsule, membres fins, épaules ±pw*0.26 ; (2) ceinture fine + grosse
+bobine de corde à la hanche (disque face caméra + déroulé pendouillant) ;
+(3) cape longue reconstruite (pivot 1.66/−pw*0.24, panneau haut
+pw*0.55 + panneau bas pw*0.78 en trapèze, panache incliné, 5 dents
+déchiquetées) + lacet additionnel LISSE vers −0.5×face : sous le lacet
+3/4 de la racine la largeur cape était compressée à ~40 % (panneau de
+bord) ; (4) cheveux : calotte REMONTÉE au-dessus des yeux (position
+0.14, rayon pw*0.136) — le bonnet inférieur du crâne peau laissait une
+« bande crème » au niveau du cou/visage ; 6 mèches en bataille + nuque ;
+(5) matériaux roughness ≥ 0.93 (anti-spéculaire crème) ; (6) écharpe en
+ruban plat effilé (0.18→0.06) avec traîne synthétisée ondulante à
+l'arrêt (le scarf[] du cerveau s'effondre sans déplacement) ; (7)
+poussière retravaillée : teinte roche chaude variée, modes atterrissage /
+foulée / streaks de dash orientés ; (8) dash : afterimages = 4 fantômes du
+rig (capsules/sphères unshaded ADD) cyan SATURÉ (0.35,0.75,1.0) alpha
+0.28→0.07 — la teinte pâle cumulée en ADD saturait au blanc ; (9) idle
+vivant : regard qui oscille, mèche animée. FAIT (`niveau_3d.gd`, helper
+3D — consigné) : RimChaud déplacé DERRIÈRE le joueur (z −1.7 au lieu de
++2.2) : placé côté caméra il sur-exposait la peau crème jusqu'au blanc
+(visage sans yeux lisibles) ; derrière il fait un vrai rim chaud sans
+toucher le visage. Gameplay/contrôles/physique et palette INTOUCHÉS.
+CAPTURES : jp_v2/v3 idle+run, jp_v3 saut (hook démo), jp_v3_dash (chute,
+corps horizontal = spin de mort, écharpe à l'envers = cohérent),
+jp_v4_dash au sol (fantômes cyan lisibles) ; zéro SCRIPT ERROR ; hook
+temporaire main.gd (saut 1.2 s / dash 1.0 s) REVERTÉ avant commit —
+diff limité à joueur_3d.gd + niveau_3d.gd. PIÈGES consignés : la démo
+saute au premier gouffre ~1.3 s → capturer un dash au sol avant 1.2 s ;
+--zoom=N déframe ; échantillonnage pixel + crop manuel pour juger le
+rig (détection auto couleur inefficace, éclairage 3D). DO D ATTEINT
+(captures comparées au dessin idle, particules + dash retravaillés,
+zéro erreur, journal + commit). PROCHAINES ÉTAPES : file différée §6
+(décors etc.) — ACCORD UTILISATEUR REQUIS avant d'y toucher.
