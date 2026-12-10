@@ -501,3 +501,18 @@ runtime (le save_png null du run headless = capture impossible sans
 viewport, pas un script jeu). PROCHAINES ÉTAPES : file §6 (décors) —
 accord utilisateur requis ; sinon autres passes Jacques (toe-cap
 botttes, regard/lean pendant le dash).
+
+2026-12-10 (nuit 3, lot Jacques — cycle 5, passes d'affilée) : PASSE H
+regard dash — le flottement idle du regard (sin 0.6 Hz) et des mèches
+est remplacé en dash par un regard fixe avant (osc 0.008) et des cheveux
+qui filent en arrière (mèche amp 0.16 × 7 Hz, liste ×0.10) → plus de
+« hésitation » du personnage en pleine accélération ; PASSE I balanceur
+corde — le déroulé de corde à la hanche (`_corde_fin`) se balance avec
+la foulée (sin(_phase+0.7) × 0.22 × vitesse) + tressaut d'atterrissage
+via `_cape_imp` (follow-through synchronisé cape/corde) ; PASSE J
+toe-cap bottes — boîte sombre au avant de chaque botte, teinte DÉRIVÉE
+du cuir du skin (×0.55 même teinte, aucun couleur skin ajoutée), bas
+aligné semelle. Captures jp_v11 idle + crops pieds/botte : toe-caps
+lisibles, pans écharpe OK, zéro SCRIPT ERROR. PROCHAINES ÉTAPES : file
+§6 (décors) — accord utilisateur requis ; sinon cycle 6 (respiration
+thoracique, stabilisation du regard en course, balancement capuche).

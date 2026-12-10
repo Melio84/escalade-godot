@@ -23,6 +23,7 @@ var _j: Node2D      # joueur 2D du cerveau (source de vérité)
 
 # --- nœuds du rig ---
 var _racine: Node3D           # translation + inclinaison + squash (ancrage pieds)
+var _corde_fin: Node3D        # déroulé de corde à la hanche (motion secondaire)
 var _jambes: Array = []      # [{hanche: Node3D, genou: Node3D}] cuisse+tibia
 var _bras: Array = []        # [{epaule: Node3D, coude: Node3D}] haut+avant-bras
 var _cape: Node3D            # cape (pivot haut dos, flottaison par vitesse)
@@ -153,6 +154,7 @@ func construire(joueur_2d: Node2D) -> void:
 	deroule.rotation = Vector3(0.0, 0.0, 0.15)
 	deroule.material_override = _mat_ceinture
 	_racine.add_child(deroule)
+	_corde_fin = deroule
 
 	# --- bras (pendule opposé aux jambes) ---
 	for ox in [-pw * 0.26, pw * 0.26]:
@@ -486,6 +488,19 @@ func _creer_jambe(salo: StandardMaterial3D, bottes: StandardMaterial3D,
 	botte.position = Vector3(0.0, -0.05, 0.05)
 	botte.material_override = bottes
 	cheville.add_child(botte)
+	# toe-cap sombre (référence idle : semelles/bouts usés foncés) —
+	# teinte DÉRIVÉE du cuir du skin (×0.55, même teinte) → aucune couleur
+	# de skin ajoutée, que de l'ombrage ; bas aligné sur la semelle (-0.115)
+	var mat_toe := bottes.duplicate() as StandardMaterial3D
+	mat_toe.albedo_color = mat_toe.albedo_color.darkened(0.45)
+	mat_toe.roughness = 0.9
+	var toe := MeshInstance3D.new()
+	var tbm := BoxMesh.new()
+	tbm.size = Vector3(0.21, 0.09, 0.10)
+	toe.mesh = tbm
+	toe.position = Vector3(0.0, -0.07, 0.14)
+	toe.material_override = mat_toe
+	cheville.add_child(toe)
 	return {"hanche": hanche, "genou": genou, "cheville": cheville}
 
 func _creer_fantomes() -> void:
@@ -728,17 +743,28 @@ func miroir(delta: float) -> void:
 	_racine.scale = Vector3(_j.squash_x, _j.squash_y, 1.0)
 
 	# ---- regard : léger lacet vers la caméra + mèche côté face ----
-	# regard qui oscille + mèche qui vit (idle : le rig respire)
-	_tete.rotation.y = -float(_j.face) * 0.35 + sin(_tps * 0.6) * 0.05
+	# regard qui oscille + mèche qui vit (idle : le rig respire).
+	# Dash : le regard se fixe vers l'avant (pas de flottement idle qui
+	# ferait « hésiter » le personnage) et les cheveux filent en arrière.
+	var osc_reg := 0.05
+	var amp_mèche := 0.08
+	var vit_mèche := 1.7
+	var amp_liste := 0.05
+	if String(_j.etat) == "dash":
+		osc_reg = 0.008
+		amp_mèche = 0.16
+		vit_mèche = 7.0
+		amp_liste = 0.10
+	_tete.rotation.y = -float(_j.face) * 0.35 + sin(_tps * 0.6) * osc_reg
 	if _mèche != null:
 		_mèche.position.x = float(_j.face) * pw * 0.1
-		_mèche.rotation.z = sin(_tps * 1.7) * 0.08
+		_mèche.rotation.z = sin(_tps * vit_mèche) * amp_mèche
 	# motion secondaire des mèches : la masse capillaire vit (sin
 	# déphasé par mèche) — jamais un casque figé
 	for i in _mèches_list.size():
 		var rec: Array = _mèches_list[i]
 		(rec[0] as Node3D).rotation.z = float(rec[1]) + \
-			sin(_tps * 1.3 + float(i) * 1.1) * 0.05
+			sin(_tps * 1.3 + float(i) * 1.1) * amp_liste
 
 	# ---- poses : cible par état + lissage exponentiel (zéro à-coups) ----
 	_maj_poses(delta)
@@ -987,6 +1013,15 @@ func _maj_poses(delta: float) -> void:
 		clampf(float(_ang["kg"]) - hg_a, -0.65, 0.45)
 	(jd["cheville"] as Node3D).rotation.x = \
 		clampf(float(_ang["kd"]) - hd_a, -0.65, 0.45)
+	# motion secondaire : le déroulé de corde pend à la hanche se balance
+	# avec la foulée (l'équipement du grimpeur vit) + tressaut à
+	# l'atterrissage via _cape_imp (follow-through synchronisé)
+	if _corde_fin != null:
+		var sway := 0.15 + sin(_tps * 1.4) * 0.03
+		if bool(_j.au_sol) and vx > 8.0:
+			sway = 0.15 + sin(_phase + 0.7) * \
+				0.22 * clampf(vx / 240.0, 0.0, 1.0)
+		_corde_fin.rotation.z = sway + _cape_imp * 0.08
 	var bg: Dictionary = _bras[0]
 	var bd: Dictionary = _bras[1]
 	bg["epaule"].rotation.x = float(_ang["sg"])
