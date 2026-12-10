@@ -81,6 +81,10 @@ func construire(joueur_2d: Node2D) -> void:
 	# nus), bottes cuir, ceinture + bobine de corde grimpeur.
 	_mat_peau = _mat(_couleur_peau(sk, "peau", "#e8c8a8"), 0.6)
 	_mat_bottes = _mat(_couleur_peau(sk, "bottes", "#8a6a42"), 0.85)
+	# cuir usé plus sombre (référence idle : bottes presque noires) —
+	# MÊME teinte du skin, ombrage dérivé seulement (palette inchangée)
+	_mat_bottes.albedo_color = _mat_bottes.albedo_color.darkened(0.22)
+	_mat_bottes.roughness = 0.9
 	_mat_ceinture = _mat(_couleur_peau(sk, "ceinture", "#a8703a"), 0.8)
 
 	_racine = Node3D.new()
@@ -183,33 +187,33 @@ func construire(joueur_2d: Node2D) -> void:
 	_cape.add_child(cape_m)
 	var cape_col := MeshInstance3D.new()
 	var cb2 := BoxMesh.new()
-	cb2.size = Vector3(pw * 0.78, 0.50, 0.045)
+	# cape ALLONGÉE (référence idle : le panache descend sous le mollet)
+	cb2.size = Vector3(pw * 0.92, 0.66, 0.045)
 	cape_col.mesh = cb2
-	cape_col.position = Vector3(0.0, -0.72, -0.035)
+	cape_col.position = Vector3(0.0, -0.80, -0.035)
 	cape_col.material_override = _mat_cape
 	_cape.add_child(cape_col)
 	# panache de traîne : incliné arrière, ondule avec le flare
 	var panache := MeshInstance3D.new()
 	var pab := BoxMesh.new()
-	pab.size = Vector3(pw * 0.50, 0.50, 0.04)
+	pab.size = Vector3(pw * 0.62, 0.62, 0.04)
 	panache.mesh = pab
-	panache.position = Vector3(0.0, -0.80, -0.12)
+	panache.position = Vector3(0.0, -0.88, -0.12)
 	panache.rotation = Vector3(0.45, 0.0, 0.0)
 	panache.material_override = _mat_cape
 	_cape.add_child(panache)
-	# bas déchiqueté (référence idle : bords très déchirés) — 5 dents
-	var dlentes := [0.14, 0.30, 0.18, 0.34, 0.20]
-	for k in 5:
+	# 7 dents longues (référence idle : bandes déchiquetées descendant
+	# vers la cheville, alternance court/long lisible)
+	var dlentes := [0.16, 0.32, 0.20, 0.40, 0.22, 0.34, 0.18]
+	for k in 7:
 		var dent := MeshInstance3D.new()
 		var db := BoxMesh.new()
-		# dents plus contrastées (courtes/longues alternées) : l'ourlet
-		# déchiqueté de la cape doit se lire même à l'écran
 		var dl := float(dlentes[k])
-		db.size = Vector3(pw * 0.13, dl, 0.045)
+		db.size = Vector3(pw * 0.12, dl, 0.045)
 		dent.mesh = db
-		dent.position = Vector3(-pw * 0.28 + pw * 0.14 * float(k),
-			-0.97 - dl * 0.5, -0.035)
-		dent.rotation = Vector3(0.0, 0.0, -0.10 + 0.06 * float(k))
+		dent.position = Vector3(-pw * 0.42 + pw * 0.14 * float(k),
+			-1.10 - dl * 0.5, -0.035)
+		dent.rotation = Vector3(0.0, 0.0, -0.12 + 0.05 * float(k))
 		dent.material_override = _mat_cape
 		_cape.add_child(dent)
 		_dents_list.append([dent, dent.rotation.z])
@@ -227,6 +231,22 @@ func construire(joueur_2d: Node2D) -> void:
 	capuchon.material_override = _mat_cape
 	_racine.add_child(capuchon)
 	_capuchon = capuchon
+	# boucles de capuchon (référence idle : tissu replié en boucles
+	# pointues, pas une balle lisse) — deux pans coniques pendants
+	for sx in [-1.0, 1.0]:
+		var pli := MeshInstance3D.new()
+		# cône = CylinderMesh à rayon supérieur nul (ConeMesh n'existe pas
+		# dans Godot 4)
+		var pcm := CylinderMesh.new()
+		pcm.top_radius = 0.0
+		pcm.bottom_radius = pw * 0.07
+		pcm.height = 0.20
+		pcm.radial_segments = 8
+		pli.mesh = pcm
+		pli.position = Vector3(sx * pw * 0.10, 1.50, -pw * 0.16)
+		pli.rotation = Vector3(PI, 0.0, sx * 0.35)
+		pli.material_override = _mat_cape
+		_racine.add_child(pli)
 
 	# --- tête + cheveux + yeux (réélancés : tête ≈ 1/6 de la hauteur,
 	# référence idle élancée — compromis lisibilité ~90 px à l'écran) ---
@@ -308,6 +328,22 @@ func construire(joueur_2d: Node2D) -> void:
 		cot.rotation = Vector3(0.0, 0.0, sx * 0.15)
 		cot.material_override = _mat_cheveux
 		_tete.add_child(cot)
+	# mop hérissé (référence idle : pointes au bas du crâne et dessus) :
+	# 3 mèches supplémentaires arrière, animées avec la liste existante
+	var mèches_arr := [
+		Vector3(-0.08, 0.05, -0.16), Vector3(0.07, 0.07, -0.17),
+		Vector3(0.0, 0.22, -0.10)]
+	for k in 3:
+		var ma := MeshInstance3D.new()
+		var mab := BoxMesh.new()
+		mab.size = Vector3(0.09, 0.16, 0.09)
+		ma.mesh = mab
+		ma.position = mèches_arr[k]
+		ma.rotation = Vector3(-0.5 + 0.2 * float(k), 0.0,
+			-0.5 + 0.5 * float(k))
+		ma.material_override = _mat_cheveux
+		_mèches_list.append([ma, ma.rotation.z])
+		_tete.add_child(ma)
 	var nuque := MeshInstance3D.new()
 	var nqb := BoxMesh.new()
 	nqb.size = Vector3(0.10, 0.14, 0.08)
@@ -500,7 +536,7 @@ func _creer_jambe(salo: StandardMaterial3D, bottes: StandardMaterial3D,
 	# teinte DÉRIVÉE du cuir du skin (×0.55, même teinte) → aucune couleur
 	# de skin ajoutée, que de l'ombrage ; bas aligné sur la semelle (-0.115)
 	var mat_toe := bottes.duplicate() as StandardMaterial3D
-	mat_toe.albedo_color = mat_toe.albedo_color.darkened(0.45)
+	mat_toe.albedo_color = mat_toe.albedo_color.darkened(0.30)
 	mat_toe.roughness = 0.9
 	var toe := MeshInstance3D.new()
 	var tbm := BoxMesh.new()
@@ -1172,10 +1208,12 @@ func _maj_echarpe() -> void:
 		var ancr := Vector3(cx - float(_j.face) * 0.10, py + 1.86, 0.5)
 		for i in range(9):
 			var f := float(i) / 8.0
+			# panaches LONGS (référence idle : les deux pans de foulard
+			# filent loin derrière) — espacement allongé, retombée douce
 			pts.append(Vector3(
-				ancr.x - float(_j.face) * (0.06 + 0.55 * f)
+				ancr.x - float(_j.face) * (0.08 + 0.95 * f)
 					+ sin(_tps * 2.6 + float(i) * 0.7) * 0.05 * f,
-				ancr.y - 0.10 * f - 0.10 * f * f
+				ancr.y - 0.14 * f - 0.12 * f * f
 					+ sin(_tps * 3.1 + float(i) * 0.9) * 0.05 * f,
 				0.5))
 	var n := pts.size()

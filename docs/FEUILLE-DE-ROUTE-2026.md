@@ -563,3 +563,16 @@ regard/cheveux dash, balancier corde, toe-caps, respiration, stabilisation
 regard, capuchon, cheveux au saut, poussée de cheville, flutter ourlet,
 regard oisif, ondulation écharpe, poussière phase-syncho. File §6
 (décors) : accord utilisateur requis — NON entamée.
+
+2026-12-10 (nuit 4, lot Jacques — cycle 10, fidélité au dessin idle) :
+PASSE II cape ALLONGÉE — panneau bas 0.50→0.66, panache ×1.24, 7 dents
+au lieu de 5 (0.16→0.40, notre vers la cheville comme les bandes
+déchiquetées de la réf.) ; PASSE JJ boucles de capuchon — 2 cônes
+pendants (CylinderMesh rayon haut 0 — PIÈGE : « ConeMesh » n'existe pas
+dans Godot 4, la compilation TOMBE) ; PASSE KK mop hérissé — 3 mèches
+arrière/dessus animées avec la liste ; PASSE LL panaches d'écharpe
+LONGS au repos (espacement 0.08+0.95f) — le foulard file loin derrière
+comme la réf. ; PASSE MM cuir des bottes assombri ×0.78 même teinte
+(ombrage dérivé, palette skin intacte) + toe-cap rééquilibré. Captures
+jp_v16 idle/run vs idle.png : silhouette proche (panaches, ourlet,
+mop), cape qui flare sans raser le sol en course, zéro SCRIPT ERROR.
