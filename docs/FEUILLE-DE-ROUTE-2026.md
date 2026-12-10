@@ -343,3 +343,28 @@
  prochaine boucle de captures. Piège consigné : après un changement de
  lacet racine, toute rotation.z restante sur un membre/tête/cape devient
  un roll/profondeur — revérifier les axes à chaque refonte d'orientation.
+
+2026-12-10 (nuit, lot affinage rig + monde vivant) : poursuite « affine ton
+modèle au plus ressemblant » + intégration des assets créatures déjà générés
+(PILIER : ne pas régénérer, assets validés propres). FAIT (`joueur_3d.gd`,
+suite du lot orientation) : crâne/calotte resserrés, nez, 4 mèches en
+bataille + nuque, capuchon = sphère écrasée, panache cape à 3 dents
+déchiquetées, flare cape augmenté (idle 0.42 / marche 0.60 / course 1.00),
+cibles cape relevées ; captures r_affine_idle + r_vivant6 (zoom Jacques)
+valident profil 3/4 lisible, cape déchirée, rim chaud. FAIT (`niveau_3d.gd`,
+monde vivant) : `_creer_creatures` (jusqu'à 6 Sprite3D ombreux posés sur les
+plateformes, z -7…-11, miroir aléatoire, bob/sway dans `_maj_monde_vivant`),
+`_creer_spores_ambiantes` (MultiMesh 56 quads halo additif or #ffd9a0 / cyan
+#7fe8e0, twinkle + dérive, yy dérivé du profil `_y_profil`), `_creer_rim_joueur`
+(OmniLight3D #ffd9a0 0.55/6.0 sans ombres suivant Jacques). CAUSE RACINE du
+« rien ne s'affiche » consignée : en style « roche », niveau.gd scinde les
+plateformes en colonnes de 16 px → le filtre « sols > 70 px » sur les solides
+ne matchait JAMAIS (supports=0) ; correction = lire les rects D'ORIGINE des
+`massifs` (+ solides non scindés) ; diagnostic par prints temporaires DBG
+(retirés après correction). Spores initialement invisibles = halo trop petit
+/discret noyé dans la roche → sc 0.38…0.80, alpha plancher 0.45, z rapproché
+(-1.5…-6). CAPTURES : r_vivant4 (supports=0 diagnostic), r_vivant5 (créatures
+OK), r_vivant6 (spores + rim OK), zéro SCRIPT ERROR ; imports `.import` des
+créatures commités. PROCHAINES ÉTAPES : branche premier plan (asset branche_2k,
+détourage à arbitrer — fond noir inadapté au luminance, envisager Krita),
+foulée au sol à recontrôler, généralisation autres thèmes (accord requis).

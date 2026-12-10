@@ -134,7 +134,7 @@ func construire(joueur_2d: Node2D) -> void:
 	# cape : deux panneaux (haut + panache bas) sur pivot au haut du dos —
 	# flottaison arrière pilotée par vitesse/air dans _maj_poses
 	_cape = Node3D.new()
-	_cape.position = Vector3(0.0, ph * 0.66, -pw * 0.24)
+	_cape.position = Vector3(0.0, ph * 0.70, -pw * 0.22)
 	var cape_m := MeshInstance3D.new()
 	var cb := BoxMesh.new()
 	cb.size = Vector3(pw * 0.68, ph * 0.42, 0.05)
@@ -149,13 +149,29 @@ func construire(joueur_2d: Node2D) -> void:
 	cape_col.position = Vector3(0.0, -ph * 0.50, -0.03)
 	cape_col.material_override = _mat_cape
 	_cape.add_child(cape_col)
+	# panache déchiqueté (référence idle : cape verte aux bords déchirés) —
+	# 3 dents de longueurs variables sous le panneau bas
+	for k in 3:
+		var dent := MeshInstance3D.new()
+		var db := BoxMesh.new()
+		var dl := ph * (0.10 + 0.08 * float(k == 1))
+		db.size = Vector3(pw * 0.15, dl, 0.05)
+		dent.mesh = db
+		dent.position = Vector3(-pw * 0.17 + pw * 0.17 * float(k),
+			-ph * (0.64 + dl / (ph * 2.0)), -0.03)
+		dent.material_override = _mat_cape
+		_cape.add_child(dent)
 	_racine.add_child(_cape)
-	# capuchon replié dans le dos (référence idle : capuche verte)
+	# capuchon replié dans le dos (référence idle : capuche verte) —
+	# sphère écrasée plutôt que boîte : volume plus organique
 	var capuchon := MeshInstance3D.new()
-	var cpb := BoxMesh.new()
-	cpb.size = Vector3(pw * 0.34, ph * 0.14, pw * 0.30)
-	capuchon.mesh = cpb
-	capuchon.position = Vector3(0.0, ph * 0.80, -pw * 0.20)
+	var cps := SphereMesh.new()
+	cps.radius = pw * 0.20
+	cps.height = pw * 0.16
+	cps.radial_segments = 12
+	cps.rings = 8
+	capuchon.mesh = cps
+	capuchon.position = Vector3(0.0, ph * 0.80, -pw * 0.18)
 	capuchon.material_override = _mat_cape
 	_racine.add_child(capuchon)
 
@@ -165,8 +181,9 @@ func construire(joueur_2d: Node2D) -> void:
 	_racine.add_child(_tete)
 	var crane := MeshInstance3D.new()
 	var sp := SphereMesh.new()
-	sp.radius = pw * 0.20
-	sp.height = pw * 0.40
+	# affine ressemblance idle test : crâne un peu plus petit (tête ≈ 1/5)
+	sp.radius = pw * 0.18
+	sp.height = pw * 0.36
 	sp.radial_segments = 14
 	sp.rings = 10
 	crane.mesh = sp
@@ -174,12 +191,12 @@ func construire(joueur_2d: Node2D) -> void:
 	_tete.add_child(crane)
 	var calotte := MeshInstance3D.new()
 	var cal := SphereMesh.new()
-	cal.radius = pw * 0.22
-	cal.height = pw * 0.26
+	cal.radius = pw * 0.20
+	cal.height = pw * 0.25
 	cal.radial_segments = 14
 	cal.rings = 6
 	calotte.mesh = cal
-	calotte.position = Vector3(0.0, pw * 0.10, 0.0)
+	calotte.position = Vector3(0.0, pw * 0.09, 0.0)
 	calotte.material_override = _mat_cheveux
 	_tete.add_child(calotte)
 	# mèche avant (côté regard)
@@ -190,26 +207,46 @@ func construire(joueur_2d: Node2D) -> void:
 	_mèche.position = Vector3(0.0, pw * 0.06, pw * 0.20)
 	_mèche.material_override = _mat_cheveux
 	_tete.add_child(_mèche)
-	# mèches en bataille (référence idle : cheveux châtien désordonnés)
-	for k in 2:
+	# mèches en bataille (référence idle : cheveux châtien désordonnés) —
+	# 4 mèches sur la calotte + 1 nuque : pointe cassée, pas de casque
+	for k in 4:
 		var mt := MeshInstance3D.new()
 		var mb := BoxMesh.new()
-		mb.size = Vector3(0.10, 0.16, 0.10)
+		mb.size = Vector3(0.09, 0.17, 0.09)
 		mt.mesh = mb
-		mt.position = Vector3(-0.10 + 0.20 * float(k), pw * 0.20, -pw * 0.10)
-		mt.rotation = Vector3(0.0, 0.0, -0.5 + 0.9 * float(k))
+		mt.position = Vector3(-0.14 + 0.095 * float(k),
+			pw * (0.16 + 0.05 * float((k + 1) % 2)),
+			-pw * (0.02 + 0.06 * float(k % 2)))
+		mt.rotation = Vector3(0.0, 0.0, -0.7 + 0.5 * float(k))
 		mt.material_override = _mat_cheveux
 		_tete.add_child(mt)
+	var nuque := MeshInstance3D.new()
+	var nqb := BoxMesh.new()
+	nqb.size = Vector3(0.10, 0.14, 0.08)
+	nuque.mesh = nqb
+	nuque.position = Vector3(0.0, pw * 0.02, -pw * 0.16)
+	nuque.rotation = Vector3(0.0, 0.0, 0.4)
+	nuque.material_override = _mat_cheveux
+	_tete.add_child(nuque)
 	# yeux (clignement lent : identique au 2D, sin(tps*1.1+2.0))
-	for ox in [-0.09, 0.09]:
+	for ox in [-0.08, 0.08]:
 		var oeil := MeshInstance3D.new()
 		var oe := BoxMesh.new()
-		oe.size = Vector3(0.07, 0.12, 0.05)
+		oe.size = Vector3(0.06, 0.11, 0.05)
 		oeil.mesh = oe
-		oeil.position = Vector3(ox, 0.0, pw * 0.18)
+		oeil.position = Vector3(ox, 0.0, pw * 0.19)
 		oeil.material_override = _mat_yeux
 		_tete.add_child(oeil)
 		_yeux.append({"node": oeil, "base_h": 1.0})
+	# nez : petit relief peau vers l'avant → silhouette de profil lisible
+	# (référence idle : profil avec nez)
+	var nez := MeshInstance3D.new()
+	var nzb := BoxMesh.new()
+	nzb.size = Vector3(0.05, 0.07, 0.06)
+	nez.mesh = nzb
+	nez.position = Vector3(0.0, -pw * 0.02, pw * 0.185)
+	nez.material_override = _mat_peau
+	_tete.add_child(nez)
 	# noeud d'écharpe au cou (référence idle : foulard orange noué)
 	var noeud := MeshInstance3D.new()
 	var nb := BoxMesh.new()
@@ -627,7 +664,7 @@ func _maj_poses(delta: float) -> void:
 			"sg": -s * 0.55 - 0.18, "sd": s * 0.55 - 0.18,
 			# coudes fléchis quand le bras passe devant (phasiage vrai)
 			"eg": 0.60 + 0.40 * maxf(0.0, s), "ed": 0.60 + 0.40 * maxf(0.0, -s),
-			"cape": 0.85 + clampf(vx / 240.0, 0.0, 1.0) * 0.55 +
+			"cape": 1.00 + clampf(vx / 240.0, 0.0, 1.0) * 0.55 +
 				sin(_tps * 3.1) * 0.10,
 			"nod": 0.06}
 	elif vx > 8.0:                # marche : même cycle, amplitude réduite
@@ -636,12 +673,12 @@ func _maj_poses(delta: float) -> void:
 			"kg": 0.10 + 0.22 * maxf(0.0, -cos(_phase)),
 			"kd": 0.10 + 0.22 * maxf(0.0, cos(_phase)),
 			"sg": -s * 0.18 - 0.06, "sd": s * 0.18 - 0.06,
-			"eg": 0.45, "ed": 0.45, "cape": 0.35, "nod": 0.02}
+			"eg": 0.45, "ed": 0.45, "cape": 0.60, "nod": 0.02}
 	else:                         # idle : respiration + appui lent
 		var b := sin(_tps * 1.9)
 		tp = {"hg": 0.05 * b, "hd": -0.05 * b, "kg": 0.08, "kd": 0.08,
 			"sg": 0.07 * sin(_tps * 1.9 + 1.0), "sd": -0.07 * sin(_tps * 1.9 + 1.0),
-			"eg": 0.28, "ed": 0.28, "cape": 0.16 + 0.05 * sin(_tps * 2.3), "nod": 0.0}
+			"eg": 0.28, "ed": 0.28, "cape": 0.42 + 0.08 * sin(_tps * 2.3), "nod": 0.0}
 	# absorption d'atterrissage : genoux qui amortissent pendant 0.18 s
 	if _t_land > 0.0:
 		_t_land = maxf(0.0, _t_land - delta)

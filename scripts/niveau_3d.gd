@@ -110,6 +110,10 @@ var _joueur3d: Node           # joueur_3d.gd — rig Jacques bloqué-assemblé
 var _haricots3d: Array = []   # [{node: Node3D, donnee: Dictionary, pris_t: float}]
 var _piques3d: Array = []     # [{nodes: Array, coupe: String}]
 var _parallaxe: Array = []    # [{node, facteur, ecran?, demi?, dy?, verrou?}]
+var _vivant: Array = []       # [{node, base_y, ph, sp, amp}] créatures ombreuses
+var _mm_spores: MultiMesh = null   # spores/lucioles ambiantes (MultiMesh)
+var _spore_params: Array = []  # [{x, y, z, ph, sp, tw, sc, col}]
+var _lum_rim: OmniLight3D = null   # rim chaud suivant le joueur
 var _fond_hd := false         # true → fond peint HD (ciel Qwen) actif
 var _tex_ciel_hd: Texture2D = null
 var _mm_parts: MultiMesh      # particules du cerveau (miroir MultiMesh)
@@ -203,6 +207,7 @@ func _process(_delta: float) -> void:
 	_maj_parallaxe()
 	_maj_nuages(_delta)
 	_maj_meteo(_delta)
+	_maj_monde_vivant(_delta)
 
 func _maj_parallaxe() -> void:
 	var cx := _cam3d.position.x
@@ -236,6 +241,10 @@ func _construire_monde() -> void:
 	_haricots3d.clear()
 	_piques3d.clear()
 	_parallaxe.clear()
+	_vivant.clear()
+	_spore_params.clear()
+	_lum_rim = null
+	_mm_spores = null
 	_nuages.clear()
 	_mm_meteo = null
 	_meteo_data.clear()
@@ -253,6 +262,8 @@ func _construire_monde() -> void:
 		_creer_collines(theme)
 	_creer_terrains(theme)
 	_creer_vegetation(theme)
+	_creer_creatures(theme)
+	_creer_spores_ambiantes()
 	_creer_nuages(theme)
 	_creer_rayons(theme)
 	_creer_brume(theme)
@@ -262,6 +273,7 @@ func _construire_monde() -> void:
 	_creer_porte(theme)
 	_creer_particules()
 	_creer_joueur()
+	_creer_rim_joueur()
 
 # ---- matériau standard cacheable ----
 
@@ -1294,6 +1306,133 @@ func _maj_particules3d() -> void:
 			Color(1.0, 0.88, 0.56, (1.0 - t2) * 0.8))
 	for i in range(nm, CAP_MOTES):
 		_mm_motes.set_instance_transform(i, tm_nul)
+
+# ============================================================
+# Monde vivant (refonte DA déc. 2026, méthode Retold sans copier) :
+# créatures ombreuses peintes posées sur les sols (silhouettes
+# lissées au sol, bob lent), spores/lucioles dorées-cyan dérivantes
+# (MultiMesh additif), rim chaud suivant le joueur (lisibilité).
+# Déterministe : pas d'aléa, même monde à chaque partie.
+# ============================================================
+
+func _creer_creatures(theme: Dictionary) -> void:
+	var texs: Array = []
+	for ch in ["res://assets/creatures/creature_ombre_1.png",
+			"res://assets/creatures/creature_ombre_2.png",
+			"res://assets/creatures/creature_ombre_3.png"]:
+		var t := _charger_couche_da(ch)
+		if t != null:
+			texs.append(t)
+	if texs.is_empty():
+		return
+	# supports : plateformes assez larges. Attention : en style « roche »
+	# les plateformes sont scindées en colonnes de 16 px (niveau.gd), donc
+	# on lit les rects D'ORIGINE des massifs + les solides non scindés
+	# (glace, petits rebords). Les colonnes seules ne dépassent jamais 70 px.
+	var supports: Array = []
+	for m in _cerveau.massifs:
+		var rm: Rect2 = m["r"]
+		if rm.size.x > 70.0:
+			supports.append(rm)
+	for s in _cerveau.solides:
+		var r: Rect2 = s["r"]
+		if r.size.x > 70.0:
+			supports.append(r)
+	if supports.is_empty():
+		return
+	supports.sort_custom(func(a, b): return a.position.x < b.position.x)
+	var k := 0
+	for si in range(supports.size()):
+		if k >= 6:
+			break
+		if si % 2 != 0:
+			continue
+		var r: Rect2 = supports[si]
+		var g := r.position.x * 0.173 + r.position.y * 0.311
+		var tex: Texture2D = texs[k % texs.size()]
+		var s3 := Sprite3D.new()
+		s3.name = "Creature%d" % k
+		s3.texture = tex
+		var tsz: Vector2 = tex.get_size()
+		var hh := 1.15 + Utl.hachoir(g * 3.7) * 0.75
+		s3.pixel_size = hh / tsz.y
+		s3.material_override = _mat_unshade(tex, Color(1.0, 1.0, 1.0, 1.0))
+		s3.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var xx := (r.position.x + r.size.x *
+			(0.15 + 0.7 * Utl.hachoir(g * 5.3))) / PXU
+		var yy := -r.position.y / PXU + hh * 0.42
+		var zz := -7.0 - Utl.hachoir(g * 2.9) * 4.0
+		s3.position = Vector3(xx, yy, zz)
+		if Utl.hachoir(g * 9.1) > 0.5:
+			s3.scale.x = -1.0
+		_monde.add_child(s3)
+		_vivant.append({"node": s3, "base_y": yy,
+			"ph": Utl.hachoir(g * 11.3) * TAU,
+			"sp": 0.9 + Utl.hachoir(g * 13.7) * 0.8,
+			"amp": 0.06 + Utl.hachoir(g * 17.1) * 0.08})
+		k += 1
+
+func _creer_spores_ambiantes() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mat := _mat_unshade(Tex3DScript.halo(64, 0.7),
+		Color(1.0, 1.0, 1.0, 1.0), true)
+	_mm_spores = _creer_multimesh(quad, mat, "SporesAmbiantes", 56)
+	_spore_params.clear()
+	var lw := maxf(float(_cerveau.largeur) / PXU, 96.0)
+	var or_col := Utl.hc("#ffd9a0")
+	var cy_col := Utl.hc("#7fe8e0")
+	for i in 56:
+		var g := float(i) * 1.618
+		var xx := Utl.hachoir(g * 3.1) * lw
+		# _y_profil : x monde → y monde (négatif vers le bas) ; repli sous
+		# le plan de jeu si le x tombe dans un vide non profilé
+		var yy := _y_profil(xx, -60.0) + 0.8 \
+			+ Utl.hachoir(g * 7.7) * 4.5
+		var zz := -1.5 - Utl.hachoir(g * 5.9) * 4.5
+		_spore_params.append({"x": xx, "y": yy, "z": zz,
+			"ph": Utl.hachoir(g * 2.3) * TAU,
+			"sp": 0.5 + Utl.hachoir(g * 4.1) * 0.7,
+			"tw": 0.8 + Utl.hachoir(g * 6.3) * 1.2,
+			# lisibilité : halo trop petit/discret noyait dans la roche
+			"sc": 0.38 + Utl.hachoir(g * 8.9) * 0.42,
+			"col": or_col if Utl.hachoir(g * 10.1) > 0.35 else cy_col})
+
+func _creer_rim_joueur() -> void:
+	_lum_rim = OmniLight3D.new()
+	_lum_rim.name = "RimChaud"
+	_lum_rim.light_color = Utl.hc("#ffd9a0")
+	_lum_rim.light_energy = 0.55
+	_lum_rim.omni_range = 6.0
+	_lum_rim.shadow_enabled = false
+	_monde.add_child(_lum_rim)
+
+func _maj_monde_vivant(_delta: float) -> void:
+	for v in _vivant:
+		var n: Node3D = v["node"]
+		n.position.y = float(v["base_y"]) + \
+			sin(tps * float(v["sp"]) + float(v["ph"])) * float(v["amp"])
+		n.rotation.z = sin(tps * float(v["sp"]) * 0.7 \
+			+ float(v["ph"])) * 0.05
+	if _mm_spores != null:
+		for i in _spore_params.size():
+			var s: Dictionary = _spore_params[i]
+			var yy := float(s["y"]) + \
+				sin(tps * float(s["sp"]) + float(s["ph"])) * 0.35
+			var xx := float(s["x"]) + sin(tps * 0.31 + float(s["ph"])) * 0.5
+			var tw := 0.45 + 0.55 * maxf(0.0, sin(tps * float(s["tw"]) \
+				+ float(s["ph"]) * 1.7))
+			var sc := float(s["sc"]) * (0.8 + 0.3 * tw)
+			_mm_spores.set_instance_transform(i, Transform3D(Basis(),
+				Vector3(xx, yy, float(s["z"]))).scaled_local(
+				Vector3(sc, sc, 1.0)))
+			var c: Color = s["col"]
+			_mm_spores.set_instance_color(i, Color(c.r, c.g, c.b, tw * 0.8))
+	if _lum_rim != null and _cerveau.joueur != null:
+		var j: Node2D = _cerveau.joueur
+		_lum_rim.position = Vector3(
+			(float(j.x) + float(Donnees.pw) * 0.5) / PXU + 1.6,
+			-(float(j.y) + float(Donnees.ph) * 0.5) / PXU + 0.9, 2.2)
 
 func _creer_joueur() -> void:
 	_joueur3d = Joueur3DScript.new()
