@@ -34,6 +34,7 @@ var _t_mote := 0.0            # cadence des motes de lumière (idle calme)
 var _t_clin := 1.4            # minuteur du clignement (naturel)
 var _t_prochain_clin := 2.8   # intervalle avant le prochain clignement
 var _clin_double := false     # double clignement occasionnel
+var _plisser := 1.0           # plissement des yeux lissé (vitesse/dash)
 var _tete_y0 := 1.98          # hauteur de base de la tête (stabilisation regard)
 var _jambes: Array = []      # [{hanche: Node3D, genou: Node3D}] cuisse+tibia
 var _bras: Array = []        # [{epaule: Node3D, coude: Node3D}] haut+avant-bras
@@ -180,6 +181,22 @@ func construire(joueur_2d: Node2D) -> void:
 	deroule.material_override = _mat_ceinture
 	_racine.add_child(deroule)
 	_corde_fin = deroule
+	# Boucles de corde pendantes sous la bobine (référence idle : la
+	# spire pend en anneaux) — enfants du déroulé : héritent de son
+	# balancement (motion secondaire gratuite)
+	for li in range(2):
+		var bo_c := MeshInstance3D.new()
+		var tor_b := TorusMesh.new()
+		tor_b.inner_radius = 0.045 + 0.012 * float(li)
+		tor_b.outer_radius = 0.075 + 0.012 * float(li)
+		tor_b.rings = 8
+		tor_b.ring_segments = 14
+		bo_c.mesh = tor_b
+		bo_c.position = Vector3(0.01 * float(li) - 0.005,
+			-0.20 - 0.10 * float(li), 0.0)
+		bo_c.rotation = Vector3(0.0, 0.0, 0.1 * float(li))
+		bo_c.material_override = _mat_ceinture
+		_corde_fin.add_child(bo_c)
 
 	# --- bras (pendule opposé aux jambes) ---
 	for ox in [-pw * 0.26, pw * 0.26]:
@@ -1006,8 +1023,16 @@ func miroir(delta: float) -> void:
 		eh = 1.0 - 0.95 * sin(_t_clin / 0.16 * PI)
 	elif _clin_double and _t_clin < 0.34:
 		eh = 1.0 - 0.95 * sin((_t_clin - 0.18) / 0.16 * PI)
+	# plissement du regard : l'effort se lit aux yeux — demi-clos en
+	# dash, mi-clos à pleine vitesse, lissé (aucun à-coup au changement)
+	var plissement := 1.0
+	if String(_j.etat) == "dash":
+		plissement = 0.75
+	elif absf(float(_j.vx)) > 160.0:
+		plissement = 0.85
+	_plisser = lerpf(_plisser, plissement, minf(1.0, delta * 8.0))
 	for e in _yeux:
-		(e["node"] as Node3D).scale.y = eh
+		(e["node"] as Node3D).scale.y = eh * _plisser
 
 	# ---- écharpe : ruban monde depuis la traînée scarf[] ----
 	_maj_echarpe()
@@ -1020,6 +1045,10 @@ func miroir(delta: float) -> void:
 		(rec2[0] as Node3D).rotation.z = float(rec2[1]) + \
 			sin(_tps * 4.5 + float(i) * 1.3) * dent_amp + _cape_imp * 0.06
 
+	# halo de présence : pulsation d'impact à l'atterrissage franc —
+	# l'onde de choc se lit sous les pieds puis retombe au calme
+	var hs := 1.0 + _cape_imp * 0.22
+	_halo.scale = Vector3(hs, 1.0, hs)
 	# ---- afterimages de dash ----
 	_maj_afterimages()
 
@@ -1343,6 +1372,12 @@ func _maj_poses(delta: float) -> void:
 	_cape_yaw = lerp_angle(_cape_yaw, -0.5 * face, minf(1.0, delta * 6.0))
 	_cape.rotation.y = _cape_yaw + sin(_tps * 2.7) * \
 		(0.04 + float(_ang["cape"]) * 0.05)
+	# Flottaison d'apex : en l'air, quand la vélocité verticale s'annule
+	# (sommet du saut), la cape soulève un instant — la chute semble
+	# suspendre (motion secondaire lisible)
+	if not bool(_j.au_sol):
+		_cape.rotation.x += _w_air * \
+			clampf(1.0 - absf(float(_j.vy)) / 160.0, 0.0, 1.0) * 0.18
 
 # ---- miroir du mode carte : lit transform/animation/frame du 2D ----
 

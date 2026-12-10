@@ -620,3 +620,13 @@ marquée) ; PASSE WW ahoge — cône fin pointu au sommet du crâne
 poussière de DÉCOLLAGE — petit puff à l'envol (gated vy<-40 pour ne
 pas cracher sur le vacillement du toit organique). Capture jp_v20
 idle + crops tête/bottes : intact, zéro SCRIPT ERROR.
+
+2026-12-11 (nuit 5, lot Jacques — cycle 15) : PASSE YY plissement du
+regard — yeux demi-clos en dash (0.75), mi-clos à pleine vitesse
+(0.85), lissé 8/s (l'effort se lit) ; PASSE ZZ boucles de corde
+pendantes — 2 torus sous la bobine, enfants du déroulé → héritent du
+balancement (réf. idle : spire pendante) ; PASSE AAA flottaison
+d'apex — au sommet du saut (|vy|→0) la cape soulève 0.18 rad (la
+chute semble suspendre) ; PASSE BBB pulsation du halo — onde de choc
+sous les pieds à l'atterrissage franc (scale 1+_cape_imp×0.22).
+Capture jp_v21 idle : intact, zéro SCRIPT ERROR.
