@@ -550,3 +550,16 @@ plutôt qu'une règle. PIÈGE re-confirmé : `vx` local n'existe que dans
 `_maj_poses`, pas dans `miroir` (utiliser `absf(float(_j.vx))`).
 Captures jp_v14 idle/run : intact, zéro SCRIPT ERROR. PROCHAINES
 ÉTAPES : file §6 (décors) — accord utilisateur requis.
+
+2026-12-10 (nuit 3, lot Jacques — cycle 9) : PASSE HH poussière de
+foulée synchronisée à la PHASE — au lieu d'une horloge détachée
+(`_t_pas`, supprimé), deux puffs par cycle de foulée déclenchés au
+dépassement de `fmod(_phase, π)` → la poussière naît de la poussée de
+chaque jambe arrière et le rythme suit la vitesse variable sans dériver.
+Capture jp_v15 run : foulée/écharpe/toe-caps intacts, zéro SCRIPT ERROR.
+Bilan du lot : cycles 4→9 commités (`b7eea7c`, `3552133`, `4fdabe2`,
+`fcdd35e`, `5afb97d`, + celui-ci) — pans d'écharpe, flottement cape,
+regard/cheveux dash, balancier corde, toe-caps, respiration, stabilisation
+regard, capuchon, cheveux au saut, poussée de cheville, flutter ourlet,
+regard oisif, ondulation écharpe, poussière phase-syncho. File §6
+(décors) : accord utilisateur requis — NON entamée.

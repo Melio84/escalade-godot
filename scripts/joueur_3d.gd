@@ -27,6 +27,7 @@ var _corde_fin: Node3D        # déroulé de corde à la hanche (motion secondai
 var _torse: Node3D            # capsule corps (respiration thoracique idle)
 var _capuchon: Node3D         # capuchon replié dans le dos (suit la cape)
 var _dents_list: Array = []   # [{node, rot_z_base}] dents de l'ourlet (flutter)
+var _pm_pas := -1.0           # phase mod π de la dernière poussière de foulée
 var _tete_y0 := 1.98          # hauteur de base de la tête (stabilisation regard)
 var _jambes: Array = []      # [{hanche: Node3D, genou: Node3D}] cuisse+tibia
 var _bras: Array = []        # [{epaule: Node3D, coude: Node3D}] haut+avant-bras
@@ -657,14 +658,16 @@ func miroir(delta: float) -> void:
 		else:
 			_pousser(cx0 - float(_j.face) * 0.25, py0, 3, 1.0, "foulée")
 	elif (bool(_j.au_sol) or _air_t < 0.12) and absf(_j.vx) > 60.0:
-		_t_pas += delta
-		# cadence de foulée liée à la vitesse (puff orienté arrière)
-		var interv := 0.16 - 0.09 * clampf(absf(_j.vx) / 240.0, 0.0, 1.0)
-		if _t_pas >= interv:
-			_t_pas = 0.0
+		# puff de foulée SYNCHRONÉ à la phase de la foulée : deux puffs
+		# par cycle (poussée de chaque jambe arrière) au lieu d'une horloge
+		# détachée — la poussière naît du pas, pas du chronomètre ; à
+		# vitesse variable le rythme suit la foulée au lieu de dériver
+		var pm := fmod(_phase, PI)
+		if _pm_pas >= 0.0 and pm < _pm_pas:
 			_pousser(cx0 - float(_j.face) * 0.25, py0, 2, 0.9, "foulée")
+		_pm_pas = pm
 	else:
-		_t_pas = 0.0
+		_pm_pas = -1.0
 	if _j.etat == "dash" and _prev_etat != "dash":
 		_pousser_dash(cx0, py0)
 	# hystérésis aérienne (consommée par _maj_poses et l'étirement) : le
@@ -824,7 +827,6 @@ func miroir(delta: float) -> void:
 
 var _mm_poussiere: MultiMesh
 var _pds: Array = []          # [{x, y, vx, vy, vie, duree, sc}]
-var _t_pas := 0.0
 var _etait_sol := true
 var _prev_etat := "normal"
 
