@@ -630,3 +630,13 @@ d'apex — au sommet du saut (|vy|→0) la cape soulève 0.18 rad (la
 chute semble suspendre) ; PASSE BBB pulsation du halo — onde de choc
 sous les pieds à l'atterrissage franc (scale 1+_cape_imp×0.22).
 Capture jp_v21 idle : intact, zéro SCRIPT ERROR.
+
+2026-12-11 (nuit 5, lot Jacques — cycle 16) : PASSE CCC lignes de
+vitesse en pleine course — filaments bleutés fins (|vx|>200, 1 /
+0.18 s, a0 0.16, elong 3-5) derrière Jacques sans attendre le dash ;
+PASSE DDD traînée de chute rapide — vy>180 : streaks verticaux
+ascendants (le vent file vers le haut) ; PASSE EEE regard verrouillé
+en dash — plus de clignement pendant le dash (yeux mi-clos fixes).
+Captures jp_v22 idle/air : traînées lisibles en chute, zéro SCRIPT
+ERROR. Contrôle qualité démo (jp_v21 run/air) : pose saut+jambe
+repliée à l'apex, écharpe en vol, puffs synchro — conformes.

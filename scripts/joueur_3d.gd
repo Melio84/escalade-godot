@@ -35,6 +35,7 @@ var _t_clin := 1.4            # minuteur du clignement (naturel)
 var _t_prochain_clin := 2.8   # intervalle avant le prochain clignement
 var _clin_double := false     # double clignement occasionnel
 var _plisser := 1.0           # plissement des yeux lissé (vitesse/dash)
+var _t_vitesse := 0.0         # cadence des lignes de vitesse (course/chute)
 var _tete_y0 := 1.98          # hauteur de base de la tête (stabilisation regard)
 var _jambes: Array = []      # [{hanche: Node3D, genou: Node3D}] cuisse+tibia
 var _bras: Array = []        # [{epaule: Node3D, coude: Node3D}] haut+avant-bras
@@ -876,6 +877,39 @@ func miroir(delta: float) -> void:
 					"sc": 0.04 + randf() * 0.03, "elong": 1.0,
 					"rot": 0.0, "col": Color(1.0, 0.9, 0.75), "a0": 0.18,
 				})
+	# lignes de vitesse : à pleine course et en chute rapide, de fins
+	# filaments bleutés marquent la vitesse sans attendre le dash
+	var vx_abs := absf(float(_j.vx))
+	_t_vitesse += delta
+	if bool(_j.au_sol) and vx_abs > 200.0 and _t_vitesse >= 0.18:
+		_t_vitesse = 0.0
+		if _pds.size() < 64:
+			var svx2 := -signf(float(_j.vx)) * randf_range(0.6, 1.0)
+			_pds.append({
+				"x": cx0 - float(_j.face) * 0.5,
+				"y": py0 + randf_range(0.7, 1.7),
+				"vx": svx2, "vy": 0.0, "vie": 0.0,
+				"duree": 0.22 + randf() * 0.12,
+				"sc": 0.03 + randf() * 0.02,
+				"col": Color(0.85, 0.95, 1.0), "a0": 0.16,
+				"elong": 3.0 + randf() * 2.0,
+				"rot": atan2(0.0, svx2),
+			})
+	elif not bool(_j.au_sol) and float(_j.vy) > 180.0 \
+			and _t_vitesse >= 0.12:
+		# chute rapide : traînée ascendante (le vent file vers le haut)
+		_t_vitesse = 0.0
+		if _pds.size() < 64:
+			_pds.append({
+				"x": cx0 + randf_range(-0.3, 0.3),
+				"y": py0 + 1.6 + randf(),
+				"vx": 0.0, "vy": 0.8, "vie": 0.0,
+				"duree": 0.2 + randf() * 0.1,
+				"sc": 0.03 + randf() * 0.02,
+				"col": Color(0.85, 0.95, 1.0), "a0": 0.16,
+				"elong": 3.0 + randf() * 2.0,
+				"rot": PI * 0.5,
+			})
 	# hystérésis aérienne (consommée par _maj_poses et l'étirement) : le
 	# temps en l'air se réinitialise seulement au retour au sol ; _w_air
 	# monte en 0.15 s → la pose aérienne ne s'installe pas sur un vacillement
@@ -1023,6 +1057,8 @@ func miroir(delta: float) -> void:
 		eh = 1.0 - 0.95 * sin(_t_clin / 0.16 * PI)
 	elif _clin_double and _t_clin < 0.34:
 		eh = 1.0 - 0.95 * sin((_t_clin - 0.18) / 0.16 * PI)
+	if String(_j.etat) == "dash":
+		eh = 1.0   # regard verrouillé : pas de clignement en dash
 	# plissement du regard : l'effort se lit aux yeux — demi-clos en
 	# dash, mi-clos à pleine vitesse, lissé (aucun à-coup au changement)
 	var plissement := 1.0
