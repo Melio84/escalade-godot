@@ -335,6 +335,17 @@ func construire(joueur_2d: Node2D) -> void:
 	noeud.rotation = Vector3(0.0, 0.0, 0.12)
 	noeud.material_override = _mat_echarpe
 	_tete.add_child(noeud)
+	# deux pans courts pendants du nœud (référence idle : foulard noué,
+	# pas un simple collier)
+	for sx in [-1.0, 1.0]:
+		var bout := MeshInstance3D.new()
+		var bb := BoxMesh.new()
+		bb.size = Vector3(0.06, 0.22, 0.05)
+		bout.mesh = bb
+		bout.position = Vector3(sx * 0.10, -0.30, pw * 0.06)
+		bout.rotation = Vector3(0.0, 0.0, sx * 0.25)
+		bout.material_override = _mat_echarpe
+		_tete.add_child(bout)
 
 	# --- chapeau (skin « Tenue de l'Ancien » ; null = pas de chapeau) ---
 	var v_chapeau: Variant = sk.get("chapeau", null)
@@ -1000,6 +1011,10 @@ func _maj_poses(delta: float) -> void:
 	# + impulse d'atterrissage : la cape traîne le corps puis revient
 	_cape_imp = maxf(0.0, _cape_imp - delta * 2.2)
 	_cape.rotation.x = float(_ang["cape"]) + _cape_imp * 0.25
+	# flottement latéral de la cape : lacet sin double fréquence (temps +
+	# cycle de foulée) — l'ourlet vit sans être piloté par les bras
+	_cape.rotation.z = sin(_tps * 3.3) * 0.03 + \
+		sin(_phase) * 0.02 * clampf(vx / 240.0, 0.0, 1.0)
 	# flottement secondaire : léger lacet de la cape (plus ample quand
 	# le flare est grand) → la cape vit même à l'arrêt. Lacet additionnel
 	# lissé vers -0.5×face : sous le lacet 3/4 de la racine, la largeur

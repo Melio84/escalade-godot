@@ -487,3 +487,17 @@ zéro SCRIPT ERROR ; pose aérienne déjà validée jp_v5 (pas re-capturée —
 règle d'arrêt anti-itération sans intérêt). PROCHAINES ÉTAPES : file §6
 (décors) — accord utilisateur requis ; sinon autres passes Jacques
 (visage à l'écran, hem, regard pendant le dash).
+
+2026-12-10 (nuit 3, lot Jacques — cycle 4, passes d'affilée) : PASSE O —
+deux pans courts pendants du nœud d'écharpe (boîtes 0.06 × 0.22 à
+(±0.10, −0.30, pw*0.06), rot z ±0.25, `_mat_echarpe`, enfants de la tête)
+→ le foulard lit comme « noué » (référence idle), plus simple collier ;
+PASSE W — flottement latéral de la cape `_cape.rotation.z` sin double
+fréquence (temps 3.3 Hz + cycle de foulée × vitesse) → l'ourlet vit sans
+être piloté par les bras. Captures jp_v10 idle/run + crops tête/ourlet :
+pans visibles, pas de régression (la « bande sombre » du visage est
+préexistante et validée v2→v9, pas un artefact v10). Zéro SCRIPT ERROR
+runtime (le save_png null du run headless = capture impossible sans
+viewport, pas un script jeu). PROCHAINES ÉTAPES : file §6 (décors) —
+accord utilisateur requis ; sinon autres passes Jacques (toe-cap
+botttes, regard/lean pendant le dash).
