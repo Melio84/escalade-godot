@@ -52,6 +52,19 @@ void fragment() {
 }
 "
 
+# REFONTE DA : dégradé de valeur des reliefs peints (crête → base).
+# UV.y = 0 en haut du sprite ; lum 1.10 → 0.70 en bas. Pas de bruit
+# dur : seule la valeur varie (palette inchangée).
+const SHADER_RELIEF := "
+shader_type canvas_item;
+void fragment() {
+	vec4 c = texture(TEXTURE, UV);
+	float lum = mix(1.10, 0.70, UV.y);
+	c.rgb *= lum;
+	COLOR = c;
+}
+"
+
 # vignette : radial VH*0.42 → VH*0.95, rgba(2,3,10,0.34), linéaire
 # (vignetteLisse du web ; p.x × 960/540 pour un radial circulaire)
 const SHADER_VIGNETTE := "
@@ -290,7 +303,10 @@ func _construire_images(images: Dictionary) -> bool:
 	# bande d'or + soleil bas du tableau respirer entre les crêtes
 	# (framing « aube » : or à ~62 % de l'écran, comme les captures
 	# de validation Nine Sols / Hollow Knight).
-	var k := maxf(vw / tex_ciel.get_width(), vh / tex_ciel.get_height()) * 1.39
+	# facteur 1.55 : le tableau agrandi couvre PLEIN cadre (bas du
+	# tableau = collines sombres, sous le bas de l'écran) tout en
+	# gardant la bande d'or à 62 % de l'écran
+	var k := maxf(vw / tex_ciel.get_width(), vh / tex_ciel.get_height()) * 1.55
 	s_ciel.scale = Vector2(k, k)
 	s_ciel.position = Vector2((vw - tex_ciel.get_width() * k) * 0.5,
 		vh * 0.62 - tex_ciel.get_height() * 0.75 * k)
@@ -322,38 +338,45 @@ func _construire_images(images: Dictionary) -> bool:
 	var tex_r_pro := _charger_couche("res://assets/fonds/aube/relief_proche.png")
 
 	# crête lointaine — noyée dans la brume dorée de l'horizon
+	# REFONTE DA (diag 2D, déc. 2026) : en mode 2D le cadrage du niveau
+	# place le sommet de la falaise à ~43 % de l'écran — seule la fenêtre
+	# ciel 0..~220 px est visible, le reste étant occlus par la géométrie
+	# de jeu. dy = 117 place la crête peinte (~178 px, 33 %) dans cette
+	# fenêtre : bande de relief saumon au-dessus de la falaise. (En 2.5D
+	# le cadrage est plus large : niveau_3d.gd gère ses propres dy.)
 	_ajouter_relief(cl_arriere, tex_r_loin, 0.12, vh * 0.58, 95.0, 3.1, 110.0,
-		Utl.melanger(c_ciel1, c_loin, 0.45), Utl.melanger(c_ciel2, c_loin, 0.50), 0.55, 243.0)
+		Utl.melanger(c_ciel1, c_loin, 0.45), Utl.melanger(c_ciel2, c_loin, 0.50), 0.55, 117.0)
 	var br1 := NoeudBrume.new()
 	br1.tex = _tex_bande
-	br1.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.55), 0.13)
-	# REFONTE DA : bandes repositionnées sur les jonctions des crêtes
-	# peintes (loin 9-28 %, milieu 21-36 %, proche 34-44 % de l'écran)
-	br1.y_base = vh * 0.27
-	br1.hauteur = vh * 0.14
+	br1.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.55), 0.16)
+	# REFONTE DA : voiles repositionnés sur les jonctions des crêtes
+	# rehaussées (loin ~55 %, milieu ~68 %, proche ~80 % de l'écran) —
+	# adoucissent les arêtes peintes et marquent la profondeur
+	br1.y_base = vh * 0.50
+	br1.hauteur = vh * 0.13
 	br1.vitesse = 0.045
 	cl_arriere.add_child(br1)
 
 	# crête moyenne — teinte prune, encore voilée
 	_ajouter_relief(cl_arriere, tex_r_mil, 0.26, vh * 0.72, 68.0, 7.7, 84.0,
-		Utl.melanger(c_loin, c_ciel1, 0.20), Utl.melanger(c_loin, c_ciel2, 0.30), 0.78, 189.0)
+		Utl.melanger(c_loin, c_ciel1, 0.20), Utl.melanger(c_loin, c_ciel2, 0.30), 0.78, 700.0)  # dy 700 : hors cadre en 2D (occlusion falaise), la stratification est portée par le 2.5D
 	var br2 := NoeudBrume.new()
 	br2.tex = _tex_bande
-	br2.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.35), 0.16)
-	br2.y_base = vh * 0.40
-	br2.hauteur = vh * 0.16
+	br2.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.35), 0.18)
+	br2.y_base = vh * 0.63
+	br2.hauteur = vh * 0.14
 	br2.amp = 4.0
 	br2.vitesse = 0.06
 	cl_arriere.add_child(br2)
 
 	# crête proche — silhouette sombre, ancrée sous le plan de jeu
 	_ajouter_relief(cl_arriere, tex_r_pro, 0.46, vh * 0.90, 46.0, 11.3, 64.0,
-		Utl.melanger(c_pres, c_prof, 0.45), Utl.melanger(c_prof, c_ciel0, 0.25), 0.92, 162.0)
+		Utl.melanger(c_pres, c_prof, 0.45), Utl.melanger(c_prof, c_ciel0, 0.25), 0.92, 700.0)  # dy 700 : idem milieu — hors cadre en 2D
 	var br3 := NoeudBrume.new()
 	br3.tex = _tex_bande
-	br3.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.25), 0.14)
-	br3.y_base = vh * 0.52
-	br3.hauteur = vh * 0.18
+	br3.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.25), 0.16)
+	br3.y_base = vh * 0.75
+	br3.hauteur = vh * 0.16
 	br3.amp = 5.0
 	br3.vitesse = 0.075
 	cl_arriere.add_child(br3)
@@ -510,6 +533,13 @@ func _ajouter_relief(cl: CanvasLayer, tex: Texture2D, facteur: float,
 		var s := Sprite2D.new()
 		s.texture = tex
 		s.centered = false
+		# REFONTE DA : dégradé vertical peint (crête lumineuse → base
+		# sombre) — casse la platitude des bandes sans toucher à la
+		# palette (mêmes teintes, seule la valeur varie en profondeur)
+		var mat_r := ShaderMaterial.new()
+		mat_r.shader = Shader.new()
+		mat_r.shader.code = SHADER_RELIEF
+		s.material = mat_r
 		cl.add_child(s)
 		# REFONTE DA : dy_px = descente écran de la crête peinte (le
 		# tableau d'or + soleil bas du ciel HD doit rester visible)

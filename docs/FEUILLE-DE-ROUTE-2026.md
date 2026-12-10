@@ -260,3 +260,35 @@
   produite. À la reprise : relancer ComfyUI (utilisateur) puis relancer
   `gen_pose.py` ; si rechute → proposer `--megapixels 4` (note du workflow)
   et/ou `--no-pe` (l'option existe, default = réglages de l'utilisateur).
+- 2026-12-10 (nuit 5, diagnostic 2D → RÉSOLU) : mission DA — mystère
+  « reliefs peints quasi invisibles en 2D » élucidé. CE N'EST PAS un bug
+  shader/alpha/échelle : mesures pixelielles (`calib_loin0` dy=0 vs
+  `sky_only`) montrent que le sprite se dessine correctement (corps
+  saumon visible game y 60..230) et que TOUT ce qui est sous y≈230 est
+  identique avec ou sans relief → c'est la GÉOMÉTRIE DE NIVEAU (falaise,
+  layer 0 / z=-5) qui occupe le bas ~57 % de l'écran (sommet falaise
+  ≈ 43 %). Le cadrage 2D, trop serré, ne peut donc pas montrer la DA
+  « aube » stratifiée (bande d'or à 62 % derrière la falaise) ; c'est le
+  mode 2.5D (cadrage large, défaut utilisateur) qui porte la
+  stratification. DÉCISIONS : `fond.gd` dy du relief lointain = 117
+  (crête peinte ≈ 33 % de l'écran → bande saumon lisible au-dessus de la
+  falaise dans la fenêtre ciel) ; dy milieu/proche = 700 (hors cadre en
+  2D, commenté dans le code) ; ciel inchangé (k=1.55, couverture plein
+  cadre conservée). CONTRÔLE NON-RÉGRESSION : capture 2.5D
+  (`r_chk25d.png`) strictement identique à la capture validée
+  `r_val_25d_peintre.png`. Captures diagnostic : `r_fix2d_loin117.png`
+  (2D avec bande de relief). ⛔ Aucune génération d'image (VRAM toujours
+  bloquée ≈ 15,4/16,3 Go — règle d'arrêt appliquée) ; prompts reliefs v2
+  prêts dans `docs/PROMPTS-QWEN-RELIEFS.md`. COMMIT : lot HD sky
+  (`aube_ciel.png` Qwen 2048×1152 + `aube_branche_hd.png` +
+  `tuile_roche_peinte_2048.png` strates mur peint + `falaise.gd` +
+  `data/niveaux.json`) + `scripts/fond.gd` (dy + fix ciel 1.55) + docs
+  prompts. ARCHIVES laissées untracked (doublons de l'historique git) :
+  `aube_ciel_v1old.png`. QUESTIONS OUVERTES (accord utilisateur requis) :
+  (a) mode 2D = repli : le laisser tel quel OU recadrer le ciel (or à
+  ~35 %) au prix du bleu nuit haut + couverture plein cadre ;
+  (b) rig Jacques : 4 images générées pour cohérence d'animation 3D ?
+  (c) lot monde vivant (créatures ombreuses + spores, rim light joueur).
+  Piège consigné : ne pas confondre « occlusion par le niveau » et
+  « bug de rendu des reliefs » — toujours comparer une capture relief
+  ON vs relief OFF avant de suspecter un shader.

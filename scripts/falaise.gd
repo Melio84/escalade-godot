@@ -23,6 +23,7 @@ var theme := {}
 var cam_ref: Camera2D
 var t := 0.0
 var _tex_roche: Texture2D = null
+var _tex_strates: Texture2D = null   # DA 2026-12 : tuile roche PEINTE (Qwen), strates du mur
 var _tex_brume_crevasse: ImageTexture = null   # v32 : halo doux des crevasses
 
 
@@ -36,6 +37,9 @@ func construire(rects_: Array, largeur_: float, hauteur_: float,
 	mode = mode_
 	z_index = -5 if mode == "mur" else 6
 	if mode == "mur":
+		var chemin_strates := String(theme.get("mur_strates", ""))
+		if chemin_strates != "" and ResourceLoader.exists(chemin_strates) and _tex_strates == null:
+			_tex_strates = load(chemin_strates) as Texture2D
 		_construire_nodes_mur()
 	queue_redraw()
 
@@ -82,6 +86,43 @@ func _calculer_grappes() -> Array:
 	if not cur.is_empty():
 		groupes.append(cur)
 	return groupes
+
+
+# Échantillonnage périodique en MIROIR : continu et sans couture aux
+# bords de la tuile (répétition tampon → retournée → tampon…).
+func _miroir_mod(v: float, p: float) -> float:
+	var m := fmod(v, 2.0 * p)
+	if m < 0.0:
+		m += 2.0 * p
+	if m > p:
+		m = 2.0 * p - m
+	return m
+
+
+# Bandes verticales de 28 px suivant la crête facettée : chaque bande
+# échantillonne la tuile en espace MONDE (strates horizontales stable,
+# ancrées au sol, pas à la crête). Alpha faible + teinte sombre : la
+# tuile enrichit la matière sans éclaircir la paroi (règle DA).
+func _dessiner_strates(g: Dictionary, x0: float, x1: float, bas: float) -> void:
+	var pas := 28.0
+	var period := float(_tex_strates.get_width())
+	var modu := Color(0.62, 0.58, 0.66, 0.34)
+	var x := x0
+	while x < x1:
+		# +6 px : marge de sécurité sous la crête facettée (les bandes ne
+		# doivent jamais déborder dans le ciel entre deux échantillons 43 px)
+		var yt := _top_y(g, x + pas * 0.5) + 6.0
+		var sx := _miroir_mod(x + 311.0, period)
+		var rest := bas - yt
+		var sy := _miroir_mod(yt + 97.0, period)
+		while rest > 0.5:
+			var hc := minf(rest, period - sy)
+			draw_texture_rect_region(_tex_strates,
+				Rect2(x, yt, pas, hc),
+				Rect2(sx, sy, pas, hc), modu, false)
+			sy = 0.0
+			rest -= hc
+		x += pas
 
 
 # Ligne de crête organique d'une grappe (facettes rocheuses déterministes).
@@ -138,6 +179,13 @@ func _dessiner_mur() -> void:
 		pts.append(Vector2(x1, _top_y(g, x1)))
 		pts.append(Vector2(x1, bas))
 		draw_colored_polygon(pts, mur_col)
+
+		# --- DA 2026-12 : strates PEINTES (tuile Qwen 2048, échantillonnée
+		# en miroir pour un raccord sans couture). Superposées sous les ombrages
+		# existants : la paroi garde sa teinte sombre (règle DA « plus sombre
+		# que le ciel »), la tuile n'apporte que du DÉTAIL géologique. ---
+		if _tex_strates != null:
+			_dessiner_strates(g, x0, x1, bas)
 
 		# --- ombrage vertical : dégradé continu vers le bas appliqué sur la
 		# silhouette elle-même (au lieu de bandes rectangulaires visibles) ---

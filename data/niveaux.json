@@ -2913,8 +2913,10 @@
         "ciel": "res://assets/fonds/aube/aube_ciel.png",
         "loin": "res://assets/fonds/aube/aube_relief_loin.png",
         "milieu": "res://assets/fonds/aube/aube_relief_milieu.png",
-        "milieu2": "res://assets/fonds/aube/aube_relief_milieu2.png"
+        "milieu2": "res://assets/fonds/aube/aube_relief_milieu2.png",
+        "premier_plan": "res://assets/fonds/aube/aube_branche_hd.png"
       },
+      "mur_strates": "res://assets/textures/tuile_roche_peinte_2048.png",
       "loin": "#4a2a4a",
       "pres": "#6a3a52",
       "particules": "etoiles",
