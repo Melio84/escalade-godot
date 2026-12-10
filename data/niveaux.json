@@ -3064,10 +3064,14 @@
   "skins": {
     "alpiniste": {
       "nom": "L'Alpiniste",
-      "corps": "#f4f6ff",
-      "salopette": "#3d7bff",
-      "echarpe": "#ff5b6a",
-      "cheveux": "#8a4a3a",
+      "corps": "#4a6741",
+      "salopette": "#3a3a32",
+      "echarpe": "#d4502a",
+      "cheveux": "#7a4a2a",
+      "peau": "#e8c8a8",
+      "cape": "#4f6b45",
+      "bottes": "#8a6a42",
+      "ceinture": "#a8703a",
       "chapeau": null
     },
     "dore": {

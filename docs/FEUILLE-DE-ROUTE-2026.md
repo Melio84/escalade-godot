@@ -318,4 +318,28 @@
   clamp vertical de caméra déframe les captures idle (symptomatique
   diagnostic, le jeu normal est correct). COMMIT `09b744a`. PROCHAINES
   Étapes : polissage lumière/rim sur le rig, décor avant-plan (branches,
-  spores), généralisation autres thèmes (accord requis).
+  spores), généralisation autres thèmes (accord requis). 2026-12-10 (soir, lot apparence + orientation Jacques 3D) : poursuite
+ « améliore animation/apparence » (référence = idle test, profil). FAIT
+ (`data/niveaux.json`) : skin alpiniste re-aligné idle test (tunique verte,
+ foulard orange-rouge, cheveux châtien, peau, bottes + ceinture cuir, cape
+ verte) — le 2D recoit la meme palette (r_2d_chk sans régression). FAIT
+ (`joueur_3d.gd`, lot precedent) : ceinture + bobine de corde hanche, cape
+ re-proportionnée (panneau haut court + panache), coudes fléchis au
+ phasiage vrai, bob vertical torse (2×/cycle course, respiration idle),
+ contre-inclinaison tête, flare cape + flottement chute. CE LOT (orientation) :
+ le rig faisait face caméra de plain-pied → la racine passe en lacet 3/4
+ yaw = face×(π/2 − 0.42) lissé (lerp_angle, demi-tour nerveux) : corps de
+ profil vers le regard comme la référence, visage encore lisible ; membres
+ basculés rotation.z → rotation.x (plan sagittal : une fois la racine en
+ lacet, X local ≈ axe écran → foulée avant/arrière de profil ; miroir
+ porté par le lacet, plus de ×face) ; inclination penche vers l'avant du
+ regard (axe X local) ; nod + cape sur X local. CAPTURES : r_yaw_idle
+ (profil 3/4, visage/capuchon/ceinture lisibles), r_yaw_run/r_yaw_run2
+ (poses aériennes lisibles : corps penché, jambes repliées, écharpe
+ traîne derrière), r_s2 (saut nerveux), zéro SCRIPT ERROR ; 2D contrôlé.
+ RESTE À VERIFIER : foulée au sol non capturée (la démo saute tôt) —
+ signes sûrs par construction (opposition bras/jambes alternée préservée,
+ genoux fléchis vers l'arrière dans tous les états) ; recontrôler à la
+ prochaine boucle de captures. Piège consigné : après un changement de
+ lacet racine, toute rotation.z restante sur un membre/tête/cape devient
+ un roll/profondeur — revérifier les axes à chaque refonte d'orientation.
