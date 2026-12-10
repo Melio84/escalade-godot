@@ -109,7 +109,9 @@ var _cam3d: Camera3D
 var _joueur3d: Node           # joueur_3d.gd — rig Jacques bloqué-assemblé
 var _haricots3d: Array = []   # [{node: Node3D, donnee: Dictionary, pris_t: float}]
 var _piques3d: Array = []     # [{nodes: Array, coupe: String}]
-var _parallaxe: Array = []    # [{node: Node3D, facteur: float}]
+var _parallaxe: Array = []    # [{node, facteur, ecran?, demi?, dy?, verrou?}]
+var _fond_hd := false         # true → fond peint HD (ciel Qwen) actif
+var _tex_ciel_hd: Texture2D = null
 var _mm_parts: MultiMesh      # particules du cerveau (miroir MultiMesh)
 var _mm_motes: MultiMesh      # motes dorées de la porte
 var _nuages: Array = []       # [{node: Node3D, v: float, dy: float}]
@@ -207,7 +209,18 @@ func _maj_parallaxe() -> void:
 	var cy := _cam3d.position.y
 	for p in _parallaxe:
 		var f: float = p["facteur"]
-		p["node"].position = Vector3(cx * f, cy * f + (1.0 - f) * -20.0, p["node"].position.z)
+		var z: float = p["node"].position.z
+		if bool(p.get("verrou", false)):
+			# ciel peint HD : verrouillé écran (parallaxe nulle),
+			# décalage vertical DA (framing « aube »)
+			p["node"].position = Vector3(cx, cy + float(p.get("dy", 0.0)), z)
+		elif bool(p.get("ecran", false)):
+			# reliefs peints : verrouillés verticalement à l'écran
+			# (dy), parallaxe horizontale seule — comme le Fond 2D
+			p["node"].position = Vector3(-cx * f + float(p["demi"]),
+				cy + float(p["dy"]), z)
+		else:
+			p["node"].position = Vector3(cx * f, cy * f + (1.0 - f) * -20.0, z)
 
 # ============================================================
 # Construction du monde 3D (à chaque charger_niveau)
@@ -230,9 +243,14 @@ func _construire_monde() -> void:
 	if _cerveau.donnees_niveau.is_empty():
 		return
 	var theme: Dictionary = _cerveau.theme
+	# REFONTE DA : fond peint HD (ciel Qwen + reliefs peints LOT 2) —
+	# résolu une fois ici, partagé par ambiance/parallaxe/collines
+	_tex_ciel_hd = _charger_couche_da(String(theme.get("images", {}).get("ciel", "")))
+	_fond_hd = _tex_ciel_hd != null
 	_creer_ambiance(theme)
 	_creer_parallaxe(theme)
-	_creer_collines(theme)
+	if not _fond_hd:
+		_creer_collines(theme)
 	_creer_terrains(theme)
 	_creer_vegetation(theme)
 	_creer_nuages(theme)
@@ -279,6 +297,11 @@ func _creer_ambiance(theme: Dictionary) -> void:
 	var prof := Utl.hc(theme.get("prof", "#160a18"))
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
+	# REFONTE DA : avec le fond peint HD, la brume de profondeur lavait
+	# les quads lointains (ciel/uniformisé) — coupée ; la perspective
+	# atmosphérique est portée par les alphas des reliefs peints (comme
+	# le Fond 2D). Sans fond HD, les thèmes gardent leur brume.
+	env.fog_enabled = not _fond_hd
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Utl.hc(ciel[0])
 	sky_mat.sky_horizon_color = Utl.hc(ciel[1])
@@ -328,6 +351,34 @@ func _creer_ambiance(theme: Dictionary) -> void:
 # ---- parallaxe : grands plans dégradés à Z négatif ----
 
 func _creer_parallaxe(theme: Dictionary) -> void:
+	# REFONTE DA : si le thème fournit un ciel peint HD, la parallaxe
+	# devient la pile du Fond 2D « mode image » : ciel verrouillé écran +
+	# reliefs peints LOT 2 (2400×540, verrouillés verticalement, parallaxe
+	# horizontale 0.12 / 0.26 / 0.46). Projection orthographique : la
+	# profondeur ne change pas la taille des quads.
+	if _fond_hd:
+		# Sprite3D : UV=texture entière garantie (mêmes repères que le
+		# Sprite2D du Fond 2D), pas de piège d'orientation QuadMesh.
+		# Ciel HD : plein cadre écran verrouillé (z=-58, le plus lointain)
+		# REFONTE DA : ciel agrandi ×1.39 et descendu — la bande d'or +
+		# soleil bas du tableau tombe à ~62 % de l'écran (mêmes chiffres
+		# que le Fond 2D, captures de validation)
+		_ajoute_sprite_da("CielHD", _tex_ciel_hd, 75.0 / 1152.0, -58.0,
+			0.0, 12.3, true)
+		var r_loin := _charger_couche_da("res://assets/fonds/aube/relief_loin.png")
+		var r_mil := _charger_couche_da("res://assets/fonds/aube/relief_milieu.png")
+		var r_pro := _charger_couche_da("res://assets/fonds/aube/relief_proche.png")
+		# reliefs peints LOT 2 : 2400×540 = plein cadre écran, verrouillés
+		# verticalement (dy=0), parallaxe horizontale comme le Fond 2D
+		# descente écran des crêtes (en unités monde, y vers le haut →
+		# négatif) : 243/189/162 px = 24.3/18.9/16.2 u, comme le Fond 2D
+		if r_loin != null:
+			_ajoute_sprite_da("ReliefLoin", r_loin, 0.1, -50.0, 0.12, 120.0, false, -24.3)
+		if r_mil != null:
+			_ajoute_sprite_da("ReliefMilieu", r_mil, 0.1, -42.0, 0.26, 120.0, false, -18.9)
+		if r_pro != null:
+			_ajoute_sprite_da("ReliefProche", r_pro, 0.1, -34.0, 0.46, 120.0, false, -16.2)
+		return
 	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
 	var loin := Utl.hc(theme.get("loin", "#161236"))
 	var pres := Utl.hc(theme.get("pres", "#1f1a4a"))
@@ -341,14 +392,40 @@ func _creer_parallaxe(theme: Dictionary) -> void:
 		Tex3DScript.degrade_vertical(64, [loin, Utl.melanger(loin, pres, 0.5), pres]))
 
 func _couche_parallaxe(nom: String, lw: float, lh: float, z: float,
-		facteur: float, tex: Texture2D) -> void:
+		facteur: float, tex: Texture2D, ecran: bool = false,
+		demi: float = 0.0, dy: float = 0.0, verrou: bool = false) -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = nom
 	mi.mesh = Tex3DScript.quad(lw, lh)
 	mi.material_override = _mat_unshade(tex, Color(1, 1, 1, 1))
 	mi.position = Vector3(0.0, -20.0, z)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_monde.add_child(mi)
-	_parallaxe.append({"node": mi, "facteur": facteur})
+	_parallaxe.append({"node": mi, "facteur": facteur, "ecran": ecran,
+		"demi": demi, "dy": dy, "verrou": verrou})
+
+# Sprite3D d'arrière-plan DA : texture entière, unshaded, alpha ;
+# verrou=true → suit la caméra exactement (ciel) ; sinon mode écran
+# (x = -cx×facteur + demi, y = cy + dy) comme les reliefs du Fond 2D.
+func _ajoute_sprite_da(nom: String, tex: Texture2D, ps: float, z: float,
+		facteur: float, demi: float, verrou: bool, dy: float = 0.0) -> void:
+	var s := Sprite3D.new()
+	s.name = nom
+	s.texture = tex
+	s.pixel_size = ps
+	# billboard désactivé (défaut Sprite3D) : plan fixe orienté vers la
+	# caméra orthographique, comme les quads de parallaxe MeshInstance
+	s.material_override = _mat_unshade(tex, Color(1, 1, 1, 1))
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_monde.add_child(s)
+	_parallaxe.append({"node": s, "facteur": facteur, "ecran": not verrou,
+		"demi": demi, "dy": dy, "verrou": verrou})
+
+# chargement d'une couche DA (res://) — null si absente (repli propre)
+func _charger_couche_da(chemin: String) -> Texture2D:
+	if String(chemin) == "" or not ResourceLoader.exists(chemin):
+		return null
+	return load(chemin) as Texture2D
 
 # ---- collines de parallaxe : silhouettes déterministes (sommides
 # superposées, zéro aléa → identique à chaque partie) ----
@@ -724,8 +801,11 @@ func _creer_nuages(theme: Dictionary) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# z=-20 : devant CollinePres (z=-25) pour échapper au brouillard
 		# de profondeur (à z=-45 la brume les noyait dans le ciel)
+		# REFONTE DA : fond HD → banises dans le ciel peint, derrière
+		# les reliefs (z=-55, entre ciel -58 et relief lointain -50)
+		var z_n := -55.0 if _fond_hd else -20.0
 		mi.position = Vector3(-70.0 + Utl.hachoir(k * 7.3) * 140.0,
-			0.0, -20.0)
+			0.0, z_n)
 		_monde.add_child(mi)
 		# dy dans le tiers supérieur de l'écran (demi-hauteur ortho = 27)
 		_nuages.append({"node": mi, "v": 0.25 + Utl.hachoir(k * 13.1) * 0.5,
@@ -747,7 +827,8 @@ func _creer_rayons(theme: Dictionary) -> void:
 		mi.material_override = _mat_unshade(tex,
 			Color(soleil.r, soleil.g, soleil.b, 0.09))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.rotation.z = 0.5
+		# REFONTE DA : soleil HD bas-droite → oblique miroir des rayons
+		mi.rotation.z = -0.5 if _fond_hd else 0.5
 		_monde.add_child(mi)
 		_nuages.append({"node": mi, "v": 0.02,
 			"dy": 12.0 + Utl.hachoir(k * 6.3) * 4.0})

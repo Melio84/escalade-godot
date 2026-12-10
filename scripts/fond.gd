@@ -286,10 +286,14 @@ func _construire_images(images: Dictionary) -> bool:
 	var s_ciel := Sprite2D.new()
 	s_ciel.texture = tex_ciel
 	s_ciel.centered = false
-	var k := maxf(vw / tex_ciel.get_width(), vh / tex_ciel.get_height())
+	# REFONTE DA : ciel légèrement agrandi et descendu pour laisser la
+	# bande d'or + soleil bas du tableau respirer entre les crêtes
+	# (framing « aube » : or à ~62 % de l'écran, comme les captures
+	# de validation Nine Sols / Hollow Knight).
+	var k := maxf(vw / tex_ciel.get_width(), vh / tex_ciel.get_height()) * 1.39
 	s_ciel.scale = Vector2(k, k)
 	s_ciel.position = Vector2((vw - tex_ciel.get_width() * k) * 0.5,
-		(vh - tex_ciel.get_height() * k) * 0.5)
+		vh * 0.62 - tex_ciel.get_height() * 0.75 * k)
 	cl_ciel.add_child(s_ciel)
 
 	# --- REFONTE DA « silhouette d'aube » : reliefs PEINTS procéduraux.
@@ -319,7 +323,7 @@ func _construire_images(images: Dictionary) -> bool:
 
 	# crête lointaine — noyée dans la brume dorée de l'horizon
 	_ajouter_relief(cl_arriere, tex_r_loin, 0.12, vh * 0.58, 95.0, 3.1, 110.0,
-		Utl.melanger(c_ciel1, c_loin, 0.45), Utl.melanger(c_ciel2, c_loin, 0.50), 0.55)
+		Utl.melanger(c_ciel1, c_loin, 0.45), Utl.melanger(c_ciel2, c_loin, 0.50), 0.55, 243.0)
 	var br1 := NoeudBrume.new()
 	br1.tex = _tex_bande
 	br1.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.55), 0.13)
@@ -332,7 +336,7 @@ func _construire_images(images: Dictionary) -> bool:
 
 	# crête moyenne — teinte prune, encore voilée
 	_ajouter_relief(cl_arriere, tex_r_mil, 0.26, vh * 0.72, 68.0, 7.7, 84.0,
-		Utl.melanger(c_loin, c_ciel1, 0.20), Utl.melanger(c_loin, c_ciel2, 0.30), 0.78)
+		Utl.melanger(c_loin, c_ciel1, 0.20), Utl.melanger(c_loin, c_ciel2, 0.30), 0.78, 189.0)
 	var br2 := NoeudBrume.new()
 	br2.tex = _tex_bande
 	br2.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.35), 0.16)
@@ -344,7 +348,7 @@ func _construire_images(images: Dictionary) -> bool:
 
 	# crête proche — silhouette sombre, ancrée sous le plan de jeu
 	_ajouter_relief(cl_arriere, tex_r_pro, 0.46, vh * 0.90, 46.0, 11.3, 64.0,
-		Utl.melanger(c_pres, c_prof, 0.45), Utl.melanger(c_prof, c_ciel0, 0.25), 0.92)
+		Utl.melanger(c_pres, c_prof, 0.45), Utl.melanger(c_prof, c_ciel0, 0.25), 0.92, 162.0)
 	var br3 := NoeudBrume.new()
 	br3.tex = _tex_bande
 	br3.col = Color(Utl.melanger(c_ciel2, c_ciel1, 0.25), 0.14)
@@ -363,9 +367,10 @@ func _construire_images(images: Dictionary) -> bool:
 	# NB : blend_mode n'existe plus sur CanvasItem dans ce build Godot
 	# 4.7.2 → rayons en alpha chaud classique (cohérent avec les halos
 	# du projet, tous en alpha normal)
-	# REFONTE DA : origine alignée sur le soleil (haut-droit) — la
-	# lumière volumétrique tombe enfin dans le bon sens
-	rayons.origine = Vector2(vw * 0.78, vh * 0.30)
+	# REFONTE DA : origine alignée sur le soleil du ciel peint HD (Qwen,
+	# décembre 2026) — soleil BAS à droite (~0.74 vw / ~0.78 vh), les
+	# rayons volumétriques éventés vers le bas-gauche partent de lui
+	rayons.origine = Vector2(vw * 0.74, vh * 0.62)
 	rayons.tex_rayon = _tex_bande
 	rayons.tex_bloom = TexProc.halo_lisse(160)
 	cl_rays.add_child(rayons)
@@ -500,14 +505,16 @@ func _crete(facteur: float, y_base: float, amp: float, graine: float,
 # repli sur la crête procédurale _crete() (anciens thèmes sans peinture).
 func _ajouter_relief(cl: CanvasLayer, tex: Texture2D, facteur: float,
 		y_base: float, amp: float, graine: float, pas_x: float,
-		col_h: Color, col_b: Color, alpha: float) -> void:
+		col_h: Color, col_b: Color, alpha: float, dy_px: float = 0.0) -> void:
 	if tex != null:
 		var s := Sprite2D.new()
 		s.texture = tex
 		s.centered = false
 		cl.add_child(s)
+		# REFONTE DA : dy_px = descente écran de la crête peinte (le
+		# tableau d'or + soleil bas du ciel HD doit rester visible)
 		couches_image.append({"noeud": s, "facteur": facteur,
-			"base": Vector2.ZERO, "y_fixe": true})
+			"base": Vector2.ZERO, "y_fixe": true, "dy": dy_px})
 		return
 	var cr := _crete(facteur, y_base, amp, graine, pas_x, col_h, col_b)
 	cr.modulate = Color(1, 1, 1, alpha)
@@ -651,7 +658,7 @@ func _process(_delta: float) -> void:
 		var b_img: Vector2 = c["base"]
 		# REFONTE DA : les crêtes peintes (y_fixe) restent verrouillées
 		# verticalement à l'écran — seule la parallaxe horizontale joue
-		var y_img: float = 0.0 if bool(c.get("y_fixe", false)) \
+		var y_img: float = float(c.get("dy", 0.0)) if bool(c.get("y_fixe", false)) \
 			else b_img.y - origine.y * f_img * 0.4
 		(c["noeud"] as Node2D).position = Vector2(
 			b_img.x - origine.x * f_img, y_img)
