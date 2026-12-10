@@ -292,3 +292,30 @@
   Piège consigné : ne pas confondre « occlusion par le niveau » et
   « bug de rendu des reliefs » — toujours comparer une capture relief
   ON vs relief OFF avant de suspecter un shader.
+- 2026-12-10 (nuit 5bis, lot Jacques 3D + décor) : arbitrage utilisateur
+  (« perso 3D + vrai 2.5D, décor beau et récent » ; « fais au mieux ») et
+  audits facts : poses MiniMax cohérentes mais fragiles en sprites ;
+  16 GLB ComfyUI = 77 k–455 k sommets SANS skin ni animation (inutilisables
+  en l'état) ; vues front/back hors-série. Décision : rig procédural 3D
+  comme rendu PRINCIPAL du 2.5D ; la carte sprite peinte (sheets générés)
+  n'est plus un repli automatique : option de sauvegarde « carte_jacques »
+  (défaut false) ; les poses MiniMax restent RÉFÉRENCE de poses futures.
+  FAIT (`joueur_3d.gd`) : membres 2 segments (cuisse/tibia, haut/avant-bras)
+  balancés en rotation.z = plan écran de la caméra de profil (bug d'axe
+  corrigé : rotation.x = profondeur = faux pas de côté) ; cycle de course
+  synchronisé à la DISTANCE parcourue (cadence = vitesse réelle) ; poses
+  fusionnées par lissage exponentiel (idle/marche/course/montée/chute/dash/
+  hurt + absorption d'atterrissage 0.18 s) ; cape 2 panneaux flottante
+  (flottaison par vitesse/air) ; proportions relibées sur la référence
+  idle test (torse rayon 0.5→0.26 × pw, tête 0.42→0.20 × pw, pivot tête
+  ph×0.92) ; couleurs = skin actif INCHANGÉES (cosmétique établie).
+  FAIT (`niveau_3d.gd`) : `_creer_props` = roches 3D déterministes sur les
+  arêtes praticables (derrière le plan de jeu, jamais occlusantes). FAIT
+  (`main.gd`) : option `--zoom=N` (divise la size caméra ortho, captures
+  diagnostic uniquement). CONTRÔLES : captures r_rig2_run (pose de course
+  lisible, cape/écharpe en flottement), r_fin_25d et r_fin_2d sans
+  régression, zéro SCRIPT ERROR. Piège consigné : sous `--zoom=N`, le
+  clamp vertical de caméra déframe les captures idle (symptomatique
+  diagnostic, le jeu normal est correct). COMMIT `09b744a`. PROCHAINES
+  Étapes : polissage lumière/rim sur le rig, décor avant-plan (branches,
+  spores), généralisation autres thèmes (accord requis).
