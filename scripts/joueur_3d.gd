@@ -32,6 +32,8 @@ var _mat_bottes: StandardMaterial3D
 var _mat_ceinture: StandardMaterial3D
 var _phase := 0.0            # phase du cycle de course (synchronisée distance)
 var _t_land := 0.0           # timer absorption d'atterrissage
+var _air_t := 0.0            # temps continu en l'air (s) — hystérésis visuelle
+var _w_air := 0.0            # poids de la pose aérienne (0 sol → 1 air)
 var _ang := {}               # angles courants lissés (cle → float)
 var _tete: Node3D
 var _yeux: Array = []         # [{node: Node3D, base_h: float}]
@@ -242,18 +244,20 @@ func construire(joueur_2d: Node2D) -> void:
 	var cal := SphereMesh.new()
 	# calotte remontée au-dessus des yeux : sinon le bonnet inférieur du
 	# crâne peau restait nu = « bande crème » au niveau du cou
-	cal.radius = pw * 0.136
-	cal.height = 0.20
+	# volume « mèche en bataille » de la référence idle : masse capillaire
+	# généreuse (~1.3× la largeur du crâne) — le bas reste au-dessus des yeux
+	cal.radius = pw * 0.150
+	cal.height = 0.22
 	cal.radial_segments = 14
 	cal.rings = 6
 	calotte.mesh = cal
-	calotte.position = Vector3(0.0, 0.14, -0.01)
+	calotte.position = Vector3(0.0, 0.15, -0.01)
 	calotte.material_override = _mat_cheveux
 	_tete.add_child(calotte)
 	# mèche avant (côté regard) + oscillation ajoutée dans _maj_poses
 	_mèche = MeshInstance3D.new()
 	var meche := BoxMesh.new()
-	meche.size = Vector3(0.08, 0.14, 0.08)
+	meche.size = Vector3(0.09, 0.16, 0.09)
 	_mèche.mesh = meche
 	_mèche.position = Vector3(0.0, pw * 0.09, pw * 0.16)
 	_mèche.material_override = _mat_cheveux
@@ -267,13 +271,27 @@ func construire(joueur_2d: Node2D) -> void:
 	for k in 6:
 		var mt := MeshInstance3D.new()
 		var mb := BoxMesh.new()
-		mb.size = Vector3(0.085, 0.15 + 0.03 * float(k % 2), 0.085)
+		mb.size = Vector3(0.105, 0.19 + 0.04 * float(k % 2), 0.105)
 		mt.mesh = mb
-		mt.position = mèches_off[k]
+		mt.position = mèches_off[k] + Vector3(0.0, 0.02, 0.0)
 		mt.rotation = Vector3(0.35 * sin(float(k) * 1.7), 0.0,
 			-0.7 + 0.3 * float(k))
 		mt.material_override = _mat_cheveux
 		_tete.add_child(mt)
+	# mèches latérales (barbes de côté) : cadrent le visage comme la
+	# référence idle — sans elles le crâne peau nu lisait « bande crème »
+	# horizontale sous la calotte
+	for sx in [-1.0, 1.0]:
+		var cot := MeshInstance3D.new()
+		var cbt := BoxMesh.new()
+		cbt.size = Vector3(0.06, 0.16, 0.10)
+		cot.mesh = cbt
+		# sur les CÔTÉS du crâne (pas devant) : sinon elles masquaient le
+		# visage — yeux/nez doivent rester dégagés face caméra
+		cot.position = Vector3(sx * pw * 0.115, -0.07, pw * 0.01)
+		cot.rotation = Vector3(0.0, 0.0, sx * 0.15)
+		cot.material_override = _mat_cheveux
+		_tete.add_child(cot)
 	var nuque := MeshInstance3D.new()
 	var nqb := BoxMesh.new()
 	nqb.size = Vector3(0.10, 0.14, 0.08)
@@ -586,9 +604,16 @@ func miroir(delta: float) -> void:
 	var cx0 := (float(_j.x) + float(Donnees.pw) * 0.5) / PXU
 	var py0 := -(float(_j.y) + float(Donnees.ph)) / PXU
 	if _j.au_sol and not _etait_sol:
-		# impact d'atterrissage : éventail large + fragments (frappe franche)
-		_pousser(cx0, py0, 12, 2.1, "atterrissage")
-		_t_land = 0.18   # absorption d'atterrissage (genoux qui amortissent)
+		# Hystérésis visuelle : sur toit organique / colonnes de roche
+		# bosselées, au_sol vacille image après image ; un « atterrissage »
+		# complet (éventail + genoux qui amortissent) à chaque bosse rendait
+		# la course saccadée et bizarre. Seules les vraies chutes (> 0.12 s
+		# en l'air) frappent ; les micro-vols déclenchent un puff de foulée.
+		if _air_t > 0.12:
+			_pousser(cx0, py0, 12, 2.1, "atterrissage")
+			_t_land = 0.18   # absorption d'atterrissage (genoux qui amortissent)
+		else:
+			_pousser(cx0 - float(_j.face) * 0.25, py0, 3, 1.0, "foulée")
 	elif _j.au_sol and absf(_j.vx) > 60.0:
 		_t_pas += delta
 		# cadence de foulée liée à la vitesse (puff orienté arrière)
@@ -600,6 +625,14 @@ func miroir(delta: float) -> void:
 		_t_pas = 0.0
 	if _j.etat == "dash" and _prev_etat != "dash":
 		_pousser_dash(cx0, py0)
+	# hystérésis aérienne (consommée par _maj_poses et l'étirement) : le
+	# temps en l'air se réinitialise seulement au retour au sol ; _w_air
+	# monte en 0.15 s → la pose aérienne ne s'installe pas sur un vacillement
+	if bool(_j.au_sol):
+		_air_t = 0.0
+	else:
+		_air_t += delta
+	_w_air = clampf(_air_t / 0.15, 0.0, 1.0)
 	_etait_sol = bool(_j.au_sol)
 	_prev_etat = String(_j.etat)
 	_maj_poussiere(delta)
@@ -676,13 +709,14 @@ func miroir(delta: float) -> void:
 		# étirement directionnel du dash
 		_racine.scale.x *= 1.25
 		_racine.scale.y *= 0.85
-	elif not bool(_j.au_sol):
-		# étirement aérien subtil : montée tendue, chute détendue
+	elif _air_t > 0.10:
+		# étirement aérien subtil (hystérésis : pas de pulse sur les bosses —
+		# vacillement de au_sol filtré par _air_t/_w_air)
 		if float(_j.vy) < 0.0:
-			_racine.scale.y *= 1.05
-			_racine.scale.x *= 0.97
+			_racine.scale.y *= 1.0 + 0.05 * _w_air
+			_racine.scale.x *= 1.0 - 0.03 * _w_air
 		else:
-			_racine.scale.y *= 1.03
+			_racine.scale.y *= 1.0 + 0.03 * _w_air
 
 	# ---- yeux : clignement lent (identique au 2D) ----
 	var eh := 1.0 if sin(_tps * 1.1 + 2.0) > 0.982 else 0.05
@@ -841,38 +875,48 @@ func _maj_poses(delta: float) -> void:
 		tp = {"hg": -0.30, "kg": 0.55, "hd": -0.12, "kd": 0.65,
 			"sg": -1.90, "eg": 0.45, "sd": -1.70, "ed": 0.55,
 			"cape": 1.50, "nod": 0.18}
-	elif not bool(_j.au_sol):
-		if float(_j.vy) < 0.0:   # montée : jambes repliées, bras en haut
-			tp = {"hg": -0.85, "kg": 1.35, "hd": -0.50, "kd": 0.95,
-				"sg": -2.20, "eg": 0.55, "sd": -1.90, "ed": 0.65,
-				"cape": 1.25, "nod": 0.10}
-		else:                     # chute : jambes écartées, bras ouverts
-			tp = {"hg": 0.28, "kg": 0.55, "hd": -0.18, "kd": 0.75,
-				"sg": -0.95, "eg": 0.75, "sd": -0.75, "ed": 0.80,
-				"cape": 1.60 + sin(_tps * 6.0) * 0.15, "nod": -0.08}
-	elif vx > 30.0:               # course : cycle sin/cos plein amplitude
-		var s := sin(_phase)
-		var c := cos(_phase)
-		tp = {"hg": s * 0.66, "hd": -s * 0.66,
-			"kg": 0.18 + 0.62 * maxf(0.0, -c), "kd": 0.18 + 0.62 * maxf(0.0, c),
-			"sg": -s * 0.55 - 0.18, "sd": s * 0.55 - 0.18,
-			# coudes fléchis quand le bras passe devant (phasiage vrai)
-			"eg": 0.60 + 0.40 * maxf(0.0, s), "ed": 0.60 + 0.40 * maxf(0.0, -s),
-			"cape": 1.00 + clampf(vx / 240.0, 0.0, 1.0) * 0.55 +
-				sin(_tps * 3.1) * 0.10,
-			"nod": 0.06}
-	elif vx > 8.0:                # marche : même cycle, amplitude réduite
-		var s := sin(_phase)
-		tp = {"hg": s * 0.22, "hd": -s * 0.22,
-			"kg": 0.10 + 0.22 * maxf(0.0, -cos(_phase)),
-			"kd": 0.10 + 0.22 * maxf(0.0, cos(_phase)),
-			"sg": -s * 0.18 - 0.06, "sd": s * 0.18 - 0.06,
-			"eg": 0.45, "ed": 0.45, "cape": 0.60, "nod": 0.02}
-	else:                         # idle : respiration + appui lent
-		var b := sin(_tps * 1.9)
-		tp = {"hg": 0.05 * b, "hd": -0.05 * b, "kg": 0.08, "kd": 0.08,
-			"sg": 0.07 * sin(_tps * 1.9 + 1.0), "sd": -0.07 * sin(_tps * 1.9 + 1.0),
-			"eg": 0.28, "ed": 0.28, "cape": 0.42 + 0.08 * sin(_tps * 2.3), "nod": 0.0}
+	else:
+		if vx > 30.0:             # course : cycle sin/cos plein amplitude
+			var s := sin(_phase)
+			var c := cos(_phase)
+			tp = {"hg": s * 0.66, "hd": -s * 0.66,
+				"kg": 0.18 + 0.62 * maxf(0.0, -c), "kd": 0.18 + 0.62 * maxf(0.0, c),
+				"sg": -s * 0.55 - 0.18, "sd": s * 0.55 - 0.18,
+				# coudes fléchis quand le bras passe devant (phasiage vrai)
+				"eg": 0.60 + 0.40 * maxf(0.0, s), "ed": 0.60 + 0.40 * maxf(0.0, -s),
+				"cape": 1.00 + clampf(vx / 240.0, 0.0, 1.0) * 0.55 +
+					sin(_tps * 3.1) * 0.10,
+				"nod": 0.06}
+		elif vx > 8.0:            # marche : même cycle, amplitude réduite
+			var s := sin(_phase)
+			tp = {"hg": s * 0.22, "hd": -s * 0.22,
+				"kg": 0.10 + 0.22 * maxf(0.0, -cos(_phase)),
+				"kd": 0.10 + 0.22 * maxf(0.0, cos(_phase)),
+				"sg": -s * 0.18 - 0.06, "sd": s * 0.18 - 0.06,
+				"eg": 0.45, "ed": 0.45, "cape": 0.60, "nod": 0.02}
+		else:                     # idle : respiration + appui lent
+			var b := sin(_tps * 1.9)
+			tp = {"hg": 0.05 * b, "hd": -0.05 * b, "kg": 0.08, "kd": 0.08,
+				"sg": 0.07 * sin(_tps * 1.9 + 1.0), "sd": -0.07 * sin(_tps * 1.9 + 1.0),
+				"eg": 0.28, "ed": 0.28, "cape": 0.42 + 0.08 * sin(_tps * 2.3), "nod": 0.0}
+		if not bool(_j.au_sol) and _w_air > 0.0:
+			# Hystérésis visuelle : la pose aérienne (montée/chute) ne
+			# s'installe qu'après ~0.15 s en l'air (_w_air). Sur toit
+			# organique / colonnes de roche bosselées, le vacillement de
+			# au_sol ne déclenchait plus la « pose chute » en pleine
+			# course — blend progressif depuis la pose au sol.
+			var ta := {}
+			if float(_j.vy) < 0.0:   # montée : jambes repliées, bras en haut
+				ta = {"hg": -0.85, "kg": 1.35, "hd": -0.50, "kd": 0.95,
+					"sg": -2.20, "eg": 0.55, "sd": -1.90, "ed": 0.65,
+					"cape": 1.25, "nod": 0.10}
+			else:                     # chute : jambes écartées, bras ouverts
+				ta = {"hg": 0.28, "kg": 0.55, "hd": -0.18, "kd": 0.75,
+					"sg": -0.95, "eg": 0.75, "sd": -0.75, "ed": 0.80,
+					"cape": 1.60 + sin(_tps * 6.0) * 0.15, "nod": -0.08}
+			for k in ta.keys():
+				tp[k] = lerpf(float(tp.get(k, ta[k])),
+					float(ta[k]), _w_air)
 	# absorption d'atterrissage : genoux qui amortissent pendant 0.18 s
 	if _t_land > 0.0:
 		_t_land = maxf(0.0, _t_land - delta)
@@ -1024,8 +1068,9 @@ func _maj_echarpe() -> void:
 		seg.position = (pa + pb) * 0.5
 		seg.position.z = 0.5 + sin(_tps * 2.2 + float(i) * 0.8) * 0.02
 		seg.rotation.z = atan2(dir.y, dir.x)
-		# ruban effilé : largeur 0.18 → 0.06 le long de la traîne
-		var larg := lerpf(0.18, 0.06, float(i) / float(n - 1))
+		# ruban effilé, légèrement plus large : la traîne de foulard est
+		# une signature lisible de la référence idle
+		var larg := lerpf(0.22, 0.07, float(i) / float(n - 1))
 		seg.scale = Vector3(lg, larg / 0.20, 1.0)
 
 func _masquer_echarpe() -> void:

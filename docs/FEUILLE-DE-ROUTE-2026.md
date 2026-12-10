@@ -438,3 +438,32 @@ rig (détection auto couleur inefficace, éclairage 3D). DO D ATTEINT
 (captures comparées au dessin idle, particules + dash retravaillés,
 zéro erreur, journal + commit). PROCHAINES ÉTAPES : file différée §6
 (décors etc.) — ACCORD UTILISATEUR REQUIS avant d'y toucher.
+
+2026-12-10 (nuit 3, lot Jacques — cycle 2) : demande utilisateur «继续
+améliorer Jacques » + bug : **pose chute en pleine course sur plateformes
+non lisses**. Diagnostic : le cerveau (120 Hz) recalcule `au_sol` chaque
+tick ; sur toit organique / colonnes de roche `_bouge_axe_marche` le fait
+vaciller image après image → le rig miroitait la pose aérienne (montée/
+chute) + pulses d'étirement + « atterrissages » complets à chaque bosse.
+FAIT (`joueur_3d.gd`, gameplay/physique intouchés — hystérésis VISUELLE
+du miroir seulement) : (1) membres `_air_t` (temps continu en l'air) et
+`_w_air` (rampe 0.15 s) ; la pose aérienne est un BLEND progressif depuis
+la pose au sol (course/marche/idle) plutôt qu'un branchement brutal sur
+`not au_sol` ; (2) atterrissage complet (éventail 12 + genoux 0.18 s)
+gated `_air_t > 0.12` — les micro-vols ne déclenchent qu'un puff de
+foulée ; (3) étirement aérien gated `_air_t > 0.10` × `_w_air`. AMÉLIORATIONS
+ressemblance idle : masse capillaire « mèche en bataille » élargie
+(calotte pw*0.150 × 0.22, mèches 0.105 × 0.19+, bas de calotte toujours
+au-dessus des yeux), mèches latérales sur les CÔTÉS du crâne (première
+position frontale = masque orange sur le visage, repositionnée y −0.07 /
+z +0.01), ruban d'écharpe élargi (0.22→0.07 effilé). CAPTURES : jp_v5
+run/saut/t3 (aucune régression, pose aérienne intacte sur vrai saut),
+jp_v6 idle/run, jp_v8 tête ; zéro SCRIPT ERROR au repos. PIÈGE consigné :
+GDScript interdit de réutiliser dans un bloc interne un nom déjà déclaré
+au niveau fonction (« There is already a variable named "cb" declared in
+this scope », ligne 286) — la compilation TOMBE ENTIERE (tous les scripts
+dependants) ; vérifier avec `--headless --check-only --script` après chaque
+edit. Note utilisateur : test fréquent sur le niveau 1 (éveil) — toutes
+les captures de ce lot faites sur éveil. PROCHAINES ÉTAPES : file §6
+(décors) — accord utilisateur requis ; sinon autres passes Jacques
+(ex. lisibilité du visage à l'écran, hem de cape).
