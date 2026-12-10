@@ -24,6 +24,9 @@ var _j: Node2D      # joueur 2D du cerveau (source de vérité)
 # --- nœuds du rig ---
 var _racine: Node3D           # translation + inclinaison + squash (ancrage pieds)
 var _corde_fin: Node3D        # déroulé de corde à la hanche (motion secondaire)
+var _torse: Node3D            # capsule corps (respiration thoracique idle)
+var _capuchon: Node3D         # capuchon replié dans le dos (suit la cape)
+var _tete_y0 := 1.98          # hauteur de base de la tête (stabilisation regard)
 var _jambes: Array = []      # [{hanche: Node3D, genou: Node3D}] cuisse+tibia
 var _bras: Array = []        # [{epaule: Node3D, coude: Node3D}] haut+avant-bras
 var _cape: Node3D            # cape (pivot haut dos, flottaison par vitesse)
@@ -113,6 +116,7 @@ func construire(joueur_2d: Node2D) -> void:
 	salo.position = Vector3(0.0, ph * 0.44, 0.0)
 	salo.material_override = _mat_salo
 	_racine.add_child(salo)
+	_torse = salo
 	# ceinture cuir + bobine de corde sur la hanche (détail grimpeur,
 	# référence idle test)
 	var ceint := MeshInstance3D.new()
@@ -219,6 +223,7 @@ func construire(joueur_2d: Node2D) -> void:
 	capuchon.position = Vector3(0.0, 1.62, -pw * 0.17)
 	capuchon.material_override = _mat_cape
 	_racine.add_child(capuchon)
+	_capuchon = capuchon
 
 	# --- tête + cheveux + yeux (réélancés : tête ≈ 1/6 de la hauteur,
 	# référence idle élancée — compromis lisibilité ~90 px à l'écran) ---
@@ -1036,6 +1041,19 @@ func _maj_poses(delta: float) -> void:
 		else:
 			bob = sin(_tps * 1.9) * 0.015
 	_racine.position.y += bob
+	# stabilisation du regard en course : la tête annule 40 % du bob
+	# vertical du corps (un coureur n'a pas de caméra dans la tête)
+	_tete.position.y = _tete_y0 - bob * 0.4
+	# respiration thoracique : à l'arrêt la cage se gonfle/dégonfle
+	# (respiration lisible même sans bob) ; reprise franche en course
+	var resp := 1.0
+	if bool(_j.au_sol) and vx <= 8.0:
+		resp = 1.0 + sin(_tps * 1.9) * 0.02
+	_torse.scale.x = lerpf(_torse.scale.x, resp, minf(1.0, delta * 6.0))
+	_torse.scale.z = _torse.scale.x
+	# capuchon : suit la moitié du flare de la cape + vit à l'arrêt
+	_capuchon.rotation.x = float(_ang["cape"]) * 0.12 + \
+		sin(_tps * 2.1) * 0.03
 	# tête : contre-inclinaison douce du cycle + regard
 	var ctr := 0.0
 	if bool(_j.au_sol) and vx > 30.0:

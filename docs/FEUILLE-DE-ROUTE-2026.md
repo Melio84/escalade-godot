@@ -516,3 +516,14 @@ aligné semelle. Captures jp_v11 idle + crops pieds/botte : toe-caps
 lisibles, pans écharpe OK, zéro SCRIPT ERROR. PROCHAINES ÉTAPES : file
 §6 (décors) — accord utilisateur requis ; sinon cycle 6 (respiration
 thoracique, stabilisation du regard en course, balancement capuche).
+
+2026-12-10 (nuit 3, lot Jacques — cycle 6) : PASSE X respiration
+thoracique — à l'arrêt la capsule du torse (`_torse`) se gonfle/dégonfle
+(sin 1.9 Hz ×0.02 sur x/z, lissé) → le rig respire même sans bob ;
+PASSE Y stabilisation du regard — la tête annule 40 % du bob vertical en
+course (`_tete.position.y = _tete_y0 − bob×0.4`) → le visage ne « rebondit
+plus » comme une caméra embarquée ; PASSE Z capuchon vivant — le capuchon
+replié suit la moitié du flare de la cape (`_ang["cape"]×0.12`) + sin idle.
+Capture jp_v12 idle : rendu intact, zéro SCRIPT ERROR. PROCHAINES ÉTAPES :
+file §6 (décors) — accord utilisateur requis ; sinon cycle 7 (cheveux qui
+portent au saut, poings, traîne d'écharpe au demi-tour).
