@@ -265,6 +265,19 @@ func construire(joueur_2d: Node2D) -> void:
 	yoke.position = Vector3(0.0, 1.64, -pw * 0.06)
 	yoke.material_override = _mat_cape
 	_racine.add_child(yoke)
+	# pointe du capuchon replié (référence idle : le capuchon a une
+	# pointe qui pend derrière) — cône incliné arrière/bas
+	var pointe := MeshInstance3D.new()
+	var ptc := CylinderMesh.new()
+	ptc.top_radius = 0.0
+	ptc.bottom_radius = pw * 0.06
+	ptc.height = 0.16
+	ptc.radial_segments = 8
+	pointe.mesh = ptc
+	pointe.position = Vector3(0.0, 1.70, -pw * 0.16)
+	pointe.rotation = Vector3(-2.2, 0.0, 0.0)
+	pointe.material_override = _mat_cape
+	_racine.add_child(pointe)
 
 	# --- tête + cheveux + yeux (réélancés : tête ≈ 1/6 de la hauteur,
 	# référence idle élancée — compromis lisibilité ~90 px à l'écran) ---
@@ -399,6 +412,19 @@ func construire(joueur_2d: Node2D) -> void:
 	noeud.rotation = Vector3(0.0, 0.0, 0.12)
 	noeud.material_override = _mat_echarpe
 	_tete.add_child(noeud)
+	# col du foulard (référence idle : bande orange épaisse enroulée au
+	# cou, sous le menton) — sphère écrasée autour du cou
+	var col_ech := MeshInstance3D.new()
+	var ceb := SphereMesh.new()
+	ceb.radius = pw * 0.16
+	ceb.height = pw * 0.15
+	col_ech.mesh = ceb
+	col_ech.position = Vector3(0.0, -0.13, 0.0)
+	# aplati en z : enroule le cou sans dépasser devant le menton/les
+	# yeux (le visage doit rester dégagé)
+	col_ech.scale = Vector3(1.0, 1.0, 0.75)
+	col_ech.material_override = _mat_echarpe
+	_tete.add_child(col_ech)
 	# deux pans courts pendants du nœud (référence idle : foulard noué,
 	# pas un simple collier)
 	for sx in [-1.0, 1.0]:

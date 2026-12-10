@@ -583,3 +583,14 @@ PASSE OO ourlets de manche évasés au coude (cônes verts sur les
 haut-bras) ; PASSE PP boucle de ceinture (relief cuir sombre face
 avant) ; PASSE QQ inertie cape au demi-tour (lacet lissé 8→6/s : le
 tissu traîne le corps). Capture jp_v17 idle : intact, zéro SCRIPT ERROR.
+
+2026-12-10 (nuit 4, lot Jacques — cycle 12) : PASSE RR col du foulard
+— sphère orange aplatie en z (scale 0.75) enroulée au cou sous le
+menton (référence idle : bande épaisse) sans masquer le visage ;
+PASSE SS pointe du capuchon replié — cône vert incliné arrière/bas
+derrière le capuchon (la réf. a une pointe qui pend). Captures jp_v18
+idle + tête : visage dégagé, col lisible, panache long, zéro SCRIPT
+ERROR. BÎLOT FIDÉLITÉ (cycles 10-12) : cape allongée 7 dents cheville,
+boucles + pointe capuchon, mop hérissé, panaches longs, joug épaules,
+ourlets manche, boucle ceinture, col foulard, cuir bottes usé, inertie
+cape. File §6 (décors) : accord utilisateur requis — non entamée.
