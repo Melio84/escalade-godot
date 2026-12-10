@@ -4,7 +4,10 @@
 > Décisions utilisateur actées : référence = **Rayman Legends RETOLD (2026)**
 > pour le RENDU/L'ANIMATION uniquement ; outils téléchargés et installés ;
 > univers dark/magic/humour, palette et niveaux de détails CONSERVÉS.
-> Reste à confirmer avec l'utilisateur au démarrage de la production (§6).
+> **§6 confirmé par l'utilisateur le 2026-12-10** (référence = niveau I
+> « éveil » ; animation hybride ; HD ; règle d'arrêt sur génération ratée ;
+> commits locaux). Pilotage + prompts ComfyUI prêts :
+> `docs/PLAN-PRODUCTION-DA-2026-12-10.md`.
 
 ---
 

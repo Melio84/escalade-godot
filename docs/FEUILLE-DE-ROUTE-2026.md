@@ -1,8 +1,8 @@
 # FEUILLE DE ROUTE 2026 — ESCALADE (Godot)
 
 > Document de suivi pour les prochains agents. Mis à jour à chaque jalon.
-> Dernière mise à jour : 2026-12-08 (révision organique du haricot +
-> fix bug « écran vide » + prompts sprites joueur créés).
+> Dernière mise à jour : 2026-12-10 (mission DA : §6 confirmé par
+> l'utilisateur, passe HD sprites joueur, plan de production créé).
 > Contraintes permanentes : voir `docs/PROMPT-REFONTE-2026.md` §1 et §8
 > (rendu 2026 AAA 2D, hors-ligne, français, pixel art CELESTE REJETÉ,
 > grain photographic REJETÉ, ne pas toucher `../escalade/`, ne pas
@@ -216,3 +216,26 @@
   (NON commité — l'utilisateur décide). Prochaine session : démarrer
   par §6 de ce document, confirmer les questions ouvertes AVANT
   production.
+- 2026-12-10 (nuit, non supervisée) : mission DA — réponses §6 confirmées
+  par l'utilisateur (référence = niveau I « éveil » ; animation hybride
+  Skeleton2D + poses ComfyUI ancrées sur l'idle ; HD oui ; validation avec
+  RÈGLE D'ARRÊT sur génération ratée : bruit/image en boucle → stop, pas
+  de spam ; commits locaux dès que nécessaire). FAIT : commit docs
+  `5893a59` (repo vérifié SANS remote) ; analyse HD (framebuffer déjà
+  natif 1080p ; `viewport_scale=2.0` testé sans effet puis retiré ; le HD
+  réel = assets raster ×2 — consigné dans project.godot) ;
+  `tools/detourage_jacques.py --hd` + `tools/inbetweens_run.py --cell=192`
+  → sheets HD 192×192 (`joueur_*_hd.png` + `joueur_run10_hd.png`) depuis
+  les raws ComfyUI existants ; `scripts/joueur.gd` détecte les sheets HD
+  automatiquement (même taille logique, densité ×2, repli 96 conservé) ;
+  capture Éveil vérifiée (diff pixel = zone joueur uniquement ; seul
+  warning attendu = `joueur_dash_hd` jamais régénéré). ⚠️ OBSERVATION :
+  lisibilité du joueur faible sur le mur sombre-chaud d'Éveil → à traiter
+  au lot éclairage (rim light, contraste de valeurs — §2 du prompt DA).
+  NON FAIT volontairement : aucune génération d'image (ComfyUI = serveur
+  lancé par l'utilisateur). Plan complet + prompts ComfyUI prêts (poses
+  run/jump/dash/falling différenciées, tuile 4096, ciel 2048, créatures
+  ambiantes) : `docs/PLAN-PRODUCTION-DA-2026-12-10.md`. Captures :
+  `r_hd_avant.png` / `r_hd_zoom2.png` / `r_hd_comparaison_joueur.png`,
+  aperçus `captures/jacques_pipeline/apercu_poses_hd.png` +
+  `apercu_run_hd.gif`.

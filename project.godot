@@ -2,6 +2,11 @@
 ; ESCALADE — projet Godot 4.7.2 (portage du jeu web)
 ; Résolution de base 960×540 (unités des données de niveaux),
 ; fenêtre 1920×1080, stretch canvas_items.
+; HD (décision 2026-12-10) : le framebuffer est déjà natif 1080p
+; (vec/shaders/textes nets) ; le « passe en HD » = régénérer les
+; ASSETS RASTER au double (sprites 96→192, reliefs 2400×540→
+; 4800×1080, haricot 1920×1080→3840×2160) via ComfyUI/Krita.
+; viewport_scale testé sans effet (écrasé par window_*_override).
 ; Physique à 120 Hz = pas fixe du jeu web (PAS = 1/120).
 ; ============================================================
 config_version=5

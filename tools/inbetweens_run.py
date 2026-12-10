@@ -10,18 +10,33 @@ le nombre d'images, pas par un rig (poses = composites peints sans
 couches).
 
 Usage : `python tools/inbetweens_run.py` (depuis la racine du repo).
+Mode HD (mission DA 2026-12-10) :
+  `python tools/inbetweens_run.py --src=…/joueur_run_hd.png
+   --dst=…/joueur_run10_hd.png --cell=192`
 Dépendances : numpy, opencv-python-headless, Pillow.
 """
 import os
+import sys
 
 import cv2
 import numpy as np
 from PIL import Image
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(RACINE, "assets", "sprites", "joueur_run.png")
-DST = os.path.join(RACINE, "assets", "sprites", "joueur_run10.png")
-CELL = 96
+
+
+def _arg(nom: str, defaut: str) -> str:
+    """Valeur de --nom=valeur en ligne de commande (sinon défaut)."""
+    prefix = f"--{nom}="
+    for a in sys.argv[1:]:
+        if a.startswith(prefix):
+            return a[len(prefix):]
+    return defaut
+
+
+SRC = _arg("src", os.path.join(RACINE, "assets", "sprites", "joueur_run.png"))
+DST = _arg("dst", os.path.join(RACINE, "assets", "sprites", "joueur_run10.png"))
+CELL = int(_arg("cell", "96"))
 
 
 def charge_frames(chemin: str) -> list:

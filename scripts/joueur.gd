@@ -58,11 +58,24 @@ var _tex_halo_pieds: ImageTexture
 
 # --- rendu SPRITE « Jacques » (lot 1, docs PROMPTS-SPRITES-JOUEUR §3 ter) ---
 # AnimatedSprite2D (SpriteFrames construites en code depuis les sheets
-# 96×96 de assets/sprites/) + AnimationPlayer (flash de dégâts).
+# 96×96 ou HD 192×192 de assets/sprites/) + AnimationPlayer (flash dégâts).
 # rendu_sprites=false → capsule procédurale d'origine (repli / test A-B).
 const CHEMIN_SPRITES := "res://assets/sprites/"
 const CELLE := 96             # côté des cellules des sheets
 const HAUTEUR_PERSO := 66.0   # hauteur normalisée des poses détourées
+# HD (mission DA 2026-12-10) : si les sheets *_hd (cellules 192×192,
+# tools/detourage_jacques.py --hd) existent, ils sont préférés
+# automatiquement — MÊME taille logique (échelle ph/132 au lieu de
+# ph/66, baseline 180 au lieu de 90), seule la densité de pixels double
+# (rendu net en 1080p natif). Les sheets 96 restent le repli.
+const CELLE_HD := 192
+const HAUTEUR_PERSO_HD := 132.0
+const BASELINE := 90.0        # baseline des pieds dans une cellule 96
+const BASELINE_HD := 180.0    # baseline des pieds dans une cellule 192
+var _celle := CELLE
+var _hauteur_perso := HAUTEUR_PERSO
+var _baseline := BASELINE
+var _suffixe := ""            # "_hd" si les sheets HD sont présents
 var rendu_sprites := true
 var _anim: AnimatedSprite2D
 var _anim_player: AnimationPlayer
@@ -102,35 +115,40 @@ var _halo_col := Color(1, 1, 1)
 # ============================================================
 
 func _creer_animations() -> void:
-	if not ResourceLoader.exists(CHEMIN_SPRITES + "joueur_idle.png"):
+	if ResourceLoader.exists(CHEMIN_SPRITES + "joueur_idle_hd.png"):
+		_celle = CELLE_HD
+		_hauteur_perso = HAUTEUR_PERSO_HD
+		_baseline = BASELINE_HD
+		_suffixe = "_hd"
+	if not ResourceLoader.exists(CHEMIN_SPRITES + "joueur_idle" + _suffixe + ".png"):
 		rendu_sprites = false   # sheets absents → repli procédural
 		return
 	var sf := SpriteFrames.new()
 	if sf.has_animation("default"):
 		sf.remove_animation("default")
-	# (nom, fichier, nb de frames, fps, boucle) — cellules 96×96 alignées horizontalement
-	_ajouter_sheet(sf, "idle", "joueur_idle.png", 1, 4.0, true)
+	# (nom, fichier, nb de frames, fps, boucle) — cellules alignées horizontalement
+	_ajouter_sheet(sf, "idle", "joueur_idle" + _suffixe + ".png", 1, 4.0, true)
 	# run : 10 frames (in-betweenings optical flow — tools/inbetweens_run.py)
 	# si le sheet existe : même durée de boucle (0,5 s) mais le double de
 	# frames → fluidité ; sinon repli sur le cycle peint 5 frames.
-	if ResourceLoader.exists(CHEMIN_SPRITES + "joueur_run10.png"):
-		_ajouter_sheet(sf, "run", "joueur_run10.png", 10, 20.0, true)
+	if ResourceLoader.exists(CHEMIN_SPRITES + "joueur_run10" + _suffixe + ".png"):
+		_ajouter_sheet(sf, "run", "joueur_run10" + _suffixe + ".png", 10, 20.0, true)
 	else:
-		_ajouter_sheet(sf, "run", "joueur_run.png", 5, 10.0, true)
-	_ajouter_sheet(sf, "walk", "joueur_walk.png", 1, 6.0, true)
-	_ajouter_sheet(sf, "jump", "joueur_jump.png", 1, 8.0, true)
-	_ajouter_sheet(sf, "fall", "joueur_falling.png", 1, 8.0, true)
-	_ajouter_sheet(sf, "land", "joueur_land.png", 1, 8.0, false)
-	_ajouter_sheet(sf, "hurt", "joueur_hurt.png", 1, 8.0, false)
+		_ajouter_sheet(sf, "run", "joueur_run" + _suffixe + ".png", 5, 10.0, true)
+	_ajouter_sheet(sf, "walk", "joueur_walk" + _suffixe + ".png", 1, 6.0, true)
+	_ajouter_sheet(sf, "jump", "joueur_jump" + _suffixe + ".png", 1, 8.0, true)
+	_ajouter_sheet(sf, "fall", "joueur_falling" + _suffixe + ".png", 1, 8.0, true)
+	_ajouter_sheet(sf, "land", "joueur_land" + _suffixe + ".png", 1, 8.0, false)
+	_ajouter_sheet(sf, "hurt", "joueur_hurt" + _suffixe + ".png", 1, 8.0, false)
 	# dash : sheet en cours de régénération → animation absente, repli sur « jump »
-	_ajouter_sheet(sf, "dash", "joueur_dash.png", 1, 12.0, true)
+	_ajouter_sheet(sf, "dash", "joueur_dash" + _suffixe + ".png", 1, 12.0, true)
 
 	_anim = AnimatedSprite2D.new()
 	_anim.name = "SpriteJacques"
 	_anim.sprite_frames = sf
-	# ancre = pieds : la baseline (y=90) est 42 px sous le centre de la
-	# cellule 96 → offset négatif pour la poser sur l'origine du nœud
-	_anim.offset = Vector2(0.0, CELLE * 0.5 - 90.0)
+	# ancre = pieds : la baseline est sous le centre de la cellule → offset
+	# négatif pour la poser sur l'origine du nœud (96→-42, 192→-84)
+	_anim.offset = Vector2(0.0, _celle * 0.5 - _baseline)
 	add_child(_anim)
 
 	# AnimationPlayer : flash de dégâts (modulate uniquement — le transform
@@ -162,7 +180,7 @@ func _ajouter_sheet(sf: SpriteFrames, nom: String, fichier: String,
 	for i in nb_frames:
 		var a := AtlasTexture.new()
 		a.atlas = tex
-		a.region = Rect2(i * CELLE, 0.0, CELLE, CELLE)
+		a.region = Rect2(i * _celle, 0.0, _celle, _celle)
 		sf.add_frame(nom, a)
 
 func _process(delta: float) -> void:
@@ -182,8 +200,9 @@ func _process(delta: float) -> void:
 		_anim.play(nom)
 	_anim.flip_h = face < 0
 	# même transformation que le corps procédural : ancre aux pieds,
-	# inclinaison + squash/stretch, échelle sprite 66 px → hauteur logique
-	var s := Donnees.ph / HAUTEUR_PERSO
+	# inclinaison + squash/stretch, échelle sprite (66 ou 132) px → hauteur
+	# logique identique dans les deux cas (Donnees.ph / hauteur)
+	var s := Donnees.ph / _hauteur_perso
 	var tilt := 0.0
 	if etat == "dash":
 		tilt = dash_dx * 0.14

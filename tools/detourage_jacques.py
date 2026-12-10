@@ -19,10 +19,16 @@ Méthode de détourage (pas de dépendance réseau, 100% local) :
      Les petits trous clairs inclus dans le perso (reflets d'yeux, boucles) sont conservés.
   3. Érosion 1px + flou 1.5px sur l'alpha pour éviter le liseré du fond.
 
-Usage :  python tools/detourage_jacques.py
+Usage :  python tools/detourage_jacques.py [--hd]
+
+Mode --hd (mission DA 2026-12-10) : cellules 192×192, hauteur perso 132 px,
+baseline 180, sorties suffisées _hd (joueur_*_hd.png). Les sheets 96×96
+sont conservés intacts (repli automatique dans joueur.gd). Les poses
+sources et les seuils de surface sont recyclés depuis ComfyUI-Shared/output.
 """
 
 import os
+import sys
 from collections import deque
 
 import numpy as np
@@ -35,19 +41,25 @@ DOSSIER_POSES = os.path.join(RACINE, "assets", "sprites", "source", "poses")
 DOSSIER_SPRITES = os.path.join(RACINE, "assets", "sprites")
 DOSSIER_APERCUS = os.path.join(RACINE, "..", "captures", "jacques_pipeline")
 
-CELLLE = 96          # taille d'une cellule de sprite sheet
-HAUTEUR_PERSO = 66   # hauteur cible du personnage debout (px dans la cellule)
-BASELINE = 90        # y des pieds dans la cellule (marge de 6px en bas)
+# Mode HD : facteur géométrique F=2, facteur de surfaces A=F².
+HD = "--hd" in sys.argv
+F = 2 if HD else 1
+A = F * F
+SUFFIX = "_hd" if HD else ""
+
+CELLLE = 96 * F          # taille d'une cellule de sprite sheet
+HAUTEUR_PERSO = 66 * F   # hauteur cible du personnage debout (px dans la cellule)
+BASELINE = 90 * F        # y des pieds dans la cellule (marge de 6px×F en bas)
 
 SEUIL_SAT = 0.14     # en dessous : pixel désaturé (gris/blanc)
 SEUIL_VAL = 0.50     # au-dessus : pixel lumineux
-SURFACE_MIN_SUPPR = 1500  # composante désaturée fermée > cette surface => supprimée
+SURFACE_MIN_SUPPR = 1500 * A  # composante désaturée fermée > cette surface => supprimée
 
 # Halo de soleil peint en haut à droite : très lumineux et à peine chaud
 # (S ~0.19, V ~0.96) — trop saturé pour le masque "gris", d'où la règle dédiée.
 SEUIL_HALO_VAL = 0.80
 SEUIL_HALO_SAT = 0.32
-SURFACE_HALO_MIN = 2000
+SURFACE_HALO_MIN = 2000 * A
 
 # (nom_fichier, nom_sortie, au_sol)
 # au_sol=False : pose aérienne ou accroupie -> échelle ajustée après coup
@@ -124,7 +136,7 @@ def detoure(im, nom=""):
         if ombre.any():
             lab_o, n_o = ndimage.label(ombre)
             tailles_o = ndimage.sum(ombre, lab_o, range(1, n_o + 1))
-            grosses = [i + 1 for i, t in enumerate(tailles_o) if t > 1000]
+            grosses = [i + 1 for i, t in enumerate(tailles_o) if t > 1000 * A]
             if grosses:
                 masque_fond |= np.isin(lab_o, grosses)
 
@@ -142,7 +154,7 @@ def detoure(im, nom=""):
         if sombre.any():
             lab_s, n_s = ndimage.label(sombre)
             tailles_s = ndimage.sum(sombre, lab_s, range(1, n_s + 1))
-            grosses_s = [i + 1 for i, t in enumerate(tailles_s) if t > 400]
+            grosses_s = [i + 1 for i, t in enumerate(tailles_s) if t > 400 * A]
             if grosses_s:
                 masque_fond |= np.isin(lab_s, grosses_s)
 
@@ -172,7 +184,7 @@ def detoure(im, nom=""):
         if poussiere.any():
             lab_p, n_p = ndimage.label(poussiere)
             tailles_p = ndimage.sum(poussiere, lab_p, range(1, n_p + 1))
-            grosses_p = [i + 1 for i, t in enumerate(tailles_p) if t > 300]
+            grosses_p = [i + 1 for i, t in enumerate(tailles_p) if t > 300 * A]
             if grosses_p:
                 masque_fond |= np.isin(lab_p, grosses_p)
 
@@ -184,7 +196,7 @@ def detoure(im, nom=""):
         tailles_f = ndimage.sum(opaque, lab_f, range(1, n_f + 1))
         plus_gros = int(np.argmax(tailles_f)) + 1
         petits = [i for i in range(1, n_f + 1)
-                  if i != plus_gros and tailles_f[i - 1] < 2500]
+                  if i != plus_gros and tailles_f[i - 1] < 2500 * A]
         if petits:
             masque_fond |= np.isin(lab_f, petits)
 
@@ -198,7 +210,7 @@ def detoure(im, nom=""):
         touches_bord = touches_bord[touches_bord > 0]
         tailles_b = ndimage.sum(masque_fond, fond_lab, range(1, fond_n + 1))
         trous = [i for i in range(1, fond_n + 1)
-                 if i not in touches_bord and tailles_b[i - 1] < 2000]
+                 if i not in touches_bord and tailles_b[i - 1] < 2000 * A]
         if trous:
             masque_fond &= ~np.isin(fond_lab, trous)
 
@@ -227,8 +239,8 @@ def detoure(im, nom=""):
     alpha = np.where(masque_fond, 0, 255).astype(np.uint8)
     alpha_im = Image.fromarray(alpha, "L")
     # érosion légère puis flou pour adoucir les bords (anti-liseré)
-    alpha_im = alpha_im.filter(ImageFilter.MinFilter(3))
-    alpha_im = alpha_im.filter(ImageFilter.GaussianBlur(1.2))
+    alpha_im = alpha_im.filter(ImageFilter.MinFilter(2 * F + 1))
+    alpha_im = alpha_im.filter(ImageFilter.GaussianBlur(1.2 * F))
 
     sortie = im.convert("RGBA")
     sortie.putalpha(alpha_im)
@@ -289,7 +301,7 @@ def main():
         chemin = os.path.join(DOSSIER_SORTIE, fichier)
         im = Image.open(chemin)
         d = detoure(im, nom)
-        d.save(os.path.join(DOSSIER_POSES, f"{nom}.png"))
+        d.save(os.path.join(DOSSIER_POSES, f"{nom}{SUFFIX}.png"))
         cellules[nom] = normaliser(d, au_sol, nom)
         print(f"[ok] {nom:8s} <- {fichier}")
 
@@ -298,8 +310,8 @@ def main():
         sheet = Image.new("RGBA", (CELLLE * len(noms), CELLLE), (0, 0, 0, 0))
         for i, nom in enumerate(noms):
             sheet.alpha_composite(cellules[nom], (i * CELLLE, 0))
-        sheet.save(os.path.join(DOSSIER_SPRITES, f"joueur_{anim}.png"))
-        print(f"[sheet] joueur_{anim}.png ({len(noms)} frame(s))")
+        sheet.save(os.path.join(DOSSIER_SPRITES, f"joueur_{anim}{SUFFIX}.png"))
+        print(f"[sheet] joueur_{anim}{SUFFIX}.png ({len(noms)} frame(s))")
 
     # Aperçu : planche contact sur damier
     noms = [n for _, n, _ in POSES]
@@ -314,7 +326,7 @@ def main():
         grossie = cellules[nom].resize((CELLLE * 2, CELLLE * 2), Image.LANCZOS)
         planche.paste(grossie, (cx, cy), grossie)
         d.text((cx + 6, cy + CELLLE * 2 + 2), nom, fill=(30, 30, 30), font=police)
-    planche.save(os.path.join(DOSSIER_APERCUS, "apercu_poses.png"))
+    planche.save(os.path.join(DOSSIER_APERCUS, f"apercu_poses{SUFFIX}.png"))
 
     # Aperçu animé du run (x2, 8 ips)
     frames = []
@@ -324,11 +336,11 @@ def main():
         f.alpha_composite(grossie)
         frames.append(f.convert("P", palette=Image.ADAPTIVE))
     frames[0].save(
-        os.path.join(DOSSIER_APERCUS, "apercu_run.gif"),
+        os.path.join(DOSSIER_APERCUS, f"apercu_run{SUFFIX}.gif"),
         save_all=True, append_images=frames[1:], duration=120, loop=0,
     )
 
-    print("[aperçu] captures/jacques_pipeline/apercu_poses.png + apercu_run.gif")
+    print(f"[aperçu] captures/jacques_pipeline/apercu_poses{SUFFIX}.png + apercu_run{SUFFIX}.gif")
 
 
 if __name__ == "__main__":
