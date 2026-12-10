@@ -28,6 +28,9 @@ var _torse: Node3D            # capsule corps (respiration thoracique idle)
 var _capuchon: Node3D         # capuchon replié dans le dos (suit la cape)
 var _dents_list: Array = []   # [{node, rot_z_base}] dents de l'ourlet (flutter)
 var _pm_pas := -1.0           # phase mod π de la dernière poussière de foulée
+var _t_gratte := 0.0          # cadence de la gratte au sol pendant le dash
+var _dern_signe_vx := 0.0     # signe de vx (détection de renversement)
+var _t_mote := 0.0            # cadence des motes de lumière (idle calme)
 var _tete_y0 := 1.98          # hauteur de base de la tête (stabilisation regard)
 var _jambes: Array = []      # [{hanche: Node3D, genou: Node3D}] cuisse+tibia
 var _bras: Array = []        # [{epaule: Node3D, coude: Node3D}] haut+avant-bras
@@ -745,6 +748,7 @@ func miroir(delta: float) -> void:
 		# en l'air) frappent ; les micro-vols déclenchent un puff de foulée.
 		if _air_t > 0.12:
 			_pousser(cx0, py0, 12, 2.1, "atterrissage")
+			_pousser(cx0, py0, 4, 1.6, "ondée")
 			_t_land = 0.18   # absorption d'atterrissage (genoux qui amortissent)
 			_cape_imp = 0.6  # la cape suit le corps à l'impact (follow-through)
 		else:
@@ -762,6 +766,39 @@ func miroir(delta: float) -> void:
 		_pm_pas = -1.0
 	if _j.etat == "dash" and _prev_etat != "dash":
 		_pousser_dash(cx0, py0)
+	# gratte au sol pendant le dash : micro-poussières traînées sous les
+	# pieds (le dash frotte le toit) — cadence serrée, force modérée
+	if _j.etat == "dash" and bool(_j.au_sol):
+		_t_gratte += delta
+		if _t_gratte >= 0.05:
+			_t_gratte = 0.0
+			_pousser(cx0 - float(_j.dash_dx) * 0.4, py0, 1, 1.2, "foulée")
+	else:
+		_t_gratte = 0.0
+	# poussière de renversement : demi-tour à vitesse → les semelles
+	# crissent le toit (puff franc) et la cape traîne le corps
+	var sg := signf(float(_j.vx))
+	if sg != 0.0 and _dern_signe_vx != 0.0 and sg != _dern_signe_vx \
+			and bool(_j.au_sol) and absf(float(_j.vx)) > 140.0:
+		_pousser(cx0, py0, 5, 1.6, "foulée")
+		_cape_imp = maxf(_cape_imp, 0.35)
+	_dern_signe_vx = sg
+	# motes de lumière : poussière ambiante qui flotte au calme (idle /
+	# marche lente) — le personnage vit dans la lumière, jamais en action
+	if String(_j.etat) == "normal" and absf(float(_j.vx)) < 30.0:
+		_t_mote += delta
+		if _t_mote >= 0.5:
+			_t_mote = 0.0
+			if _pds.size() < 64:
+				_pds.append({
+					"x": cx0 + randf_range(-0.7, 0.7),
+					"y": py0 + randf_range(0.2, 1.9),
+					"vx": randf_range(-0.05, 0.05),
+					"vy": randf_range(0.02, 0.10),
+					"vie": 0.0, "duree": 1.8 + randf(),
+					"sc": 0.04 + randf() * 0.03, "elong": 1.0,
+					"rot": 0.0, "col": Color(1.0, 0.9, 0.75), "a0": 0.18,
+				})
 	# hystérésis aérienne (consommée par _maj_poses et l'étirement) : le
 	# temps en l'air se réinitialise seulement au retour au sol ; _w_air
 	# monte en 0.15 s → la pose aérienne ne s'installe pas sur un vacillement
@@ -965,6 +1002,18 @@ func _pousser(x: float, y: float, n: int, force: float,
 				if i % 3 == 0:
 					d["sc"] *= 0.5          # micro-fragment
 				d["col"] = Color("#b98f66")
+			"ondée":
+				# onde de sol à l'atterrissage : puffs allongés horizontaux
+				# qui s'écartent dans les deux sens (choc lisible au sol)
+				d["x"] = float(d["x"]) + randf_range(-0.2, 0.2)
+				d["vx"] = (0.9 + randf() * 0.9) * force \
+					* (1.0 if randf() > 0.5 else -1.0)
+				d["vy"] = randf_range(0.08, 0.22) * force
+				d["duree"] = 0.35 + randf() * 0.20
+				d["sc"] = 0.16 + randf() * 0.12
+				d["elong"] = randf_range(2.0, 3.2)
+				d["rot"] = 0.0
+				d["col"] = Color("#c9a077")
 			"foulée":
 				d["x"] = float(d["x"]) + randf_range(-0.1, 0.1)
 				d["vx"] = -float(_j.face) * randf_range(0.35, 0.9) * force \
@@ -1002,6 +1051,25 @@ func _pousser_dash(x: float, y: float) -> void:
 			"elong": 2.6,
 			"rot": atan2(vy, vx),
 		})
+	# bandes de vent : longs filaments bleutés qui trainent derrière Jacques
+	var dirx := -float(_j.dash_dx)
+	var diry := -float(_j.dash_dy)
+	for bi in range(5):
+		if _pds.size() >= 64:
+			_pds.remove_at(0)
+		var off := 0.25 + float(bi) * 0.22 + randf_range(0.0, 0.12)
+		var svx := dirx * (0.5 + randf() * 0.3)
+		var svy := diry * (0.5 + randf() * 0.3) + 0.06
+		_pds.append({
+			"x": x + dirx * off,
+			"y": y + 0.5 + randf_range(-0.30, 0.55),
+			"vx": svx, "vy": svy, "vie": 0.0,
+			"duree": 0.22 + randf() * 0.18,
+			"sc": 0.045 + randf() * 0.035,
+			"col": Color(0.85, 0.95, 1.0), "a0": 0.30,
+			"elong": 4.0 + randf() * 3.0,
+			"rot": atan2(svy, svx),
+		})
 
 func _maj_poussiere(delta: float) -> void:
 	if _mm_poussiere == null:
@@ -1022,7 +1090,8 @@ func _maj_poussiere(delta: float) -> void:
 			d["vx"] = float(d["vx"]) * (1.0 - 2.0 * delta)
 			d["vy"] = float(d["vy"]) * (1.0 - 2.0 * delta)
 			var sc := float(d["sc"]) * (0.6 + t * 1.6)
-			var a := (1.0 - t) * (1.0 - t) * 0.55
+			# a0 optionnel par particule (motes ambiantes plus discrètes)
+			var a := (1.0 - t) * (1.0 - t) * float(d.get("a0", 0.55))
 			# rotation écran (Z) : les streaks de dash s'orientent selon
 			# leur vecteur ; les halos ronds sont insensibles à la rotation
 			var bas := Basis(Vector3(0.0, 0.0, 1.0), float(d["rot"]))

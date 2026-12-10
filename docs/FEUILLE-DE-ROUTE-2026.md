@@ -594,3 +594,17 @@ ERROR. BÎLOT FIDÉLITÉ (cycles 10-12) : cape allongée 7 dents cheville,
 boucles + pointe capuchon, mop hérissé, panaches longs, joug épaules,
 ourlets manche, boucle ceinture, col foulard, cuir bottes usé, inertie
 cape. File §6 (décors) : accord utilisateur requis — non entamée.
+2026-12-11 (nuit 5, lot Jacques — cycle 13, FX mouvement/particules) :
+PASSE TT1 atterrissage ONDÉE — à l'atterrissage franc (_air_t>0.12) 4
+puffs horizontaux (mode «ondée» nouveau dans _pousser, elong 2-3.2, vx
+±, col #c9a077) : la poussière roule au lieu de sortir en boule ;
+PASSE TT2 gratte au sol pendant le dash — 1 puff force 1.2 toutes les
+0.05 s au sol, la semelle racle le terrain ; PASSE TT3 poussière de
+renversement — flip de signe vx >140 au sol → 5 puffs + _cape_imp 0.35
+(le tissu traîne au demi-tour) ; PASSE TT4 motes de lumière idle —
+1 motte/0.5 s quand calme (etat normal, |vx|<30), sc 0.04-0.07, col
+(1,0.9,0.75), a0 0.18 : ambiance poussière dorée ; PASSE TT5 bandes de
+vent du dash — 5 filaments bleus elong 4-7 (rot = vecteur trainant,
+a0 0.30) qui traînent derrière Jacques en plus des 12 étincelles.
+alpha a0 optionnel par particule dans _maj_poussiere. Captures jp_v19
+idle/dash : ghosts + streaks lisibles, zéro SCRIPT ERROR.
