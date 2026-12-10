@@ -39,6 +39,7 @@ var ecran_debug := ""       # --ecran=… : ouvrir directement un écran du menu
 var test_bug_selection := false  # --test-bug-selection : rejoue « finir un niveau → menu → sélection » (diagnostic bug écran vide)
 var t_saut_demo := 0.0
 var rendu_force := ""      # --rendu=2d|25d : force le mode de rendu (captures/tests)
+var zoom_debug := 0.0      # --zoom=N : divise la size caméra ortho (captures gros plan)
 var _mode_rendu := "2d"    # mode de rendu du nœud de niveau courant
 
 var _niveau: Node
@@ -66,6 +67,8 @@ func _ready() -> void:
 			ecran_debug = a.substr("--ecran=".length())
 		elif a.begins_with("--rendu="):
 			rendu_force = a.substr("--rendu=".length())
+		elif a.begins_with("--zoom="):
+			zoom_debug = float(a.substr("--zoom=".length()))
 		elif a == "--test-bug-selection":
 			test_bug_selection = true
 
@@ -76,6 +79,10 @@ func _ready() -> void:
 	_mode_rendu = _mode_rendu_courant()
 	_niveau = _creer_noeud_niveau(demarrage_jeu)
 	add_child(_niveau)
+	# diagnostic zoom (captures uniquement) : gros plan sur le joueur
+	if zoom_debug > 0.0:
+		for c in _niveau.find_children("*", "Camera3D", true, false):
+			(c as Camera3D).size /= zoom_debug
 	_connecter_niveau()
 
 	_hud = HudScript.new()

@@ -23,10 +23,13 @@ var _j: Node2D      # joueur 2D du cerveau (source de vérité)
 
 # --- nœuds du rig ---
 var _racine: Node3D           # translation + inclinaison + squash (ancrage pieds)
-var _jambe_g: Node3D
-var _jambe_d: Node3D
-var _bras_g: Node3D
-var _bras_d: Node3D
+var _jambes: Array = []      # [{hanche: Node3D, genou: Node3D}] cuisse+tibia
+var _bras: Array = []        # [{epaule: Node3D, coude: Node3D}] haut+avant-bras
+var _cape: Node3D            # cape (pivot haut dos, flottaison par vitesse)
+var _mat_cape: StandardMaterial3D
+var _phase := 0.0            # phase du cycle de course (synchronisée distance)
+var _t_land := 0.0           # timer absorption d'atterrissage
+var _ang := {}               # angles courants lissés (cle → float)
 var _tete: Node3D
 var _yeux: Array = []         # [{node: Node3D, base_h: float}]
 var _mèche: Node3D
@@ -57,6 +60,7 @@ func construire(joueur_2d: Node2D) -> void:
 	_mat_echarpe = _mat(_couleur_peau(sk, "echarpe", "#ff5b6a"), 0.7)
 	_mat_yeux = _mat(Color("#20243a"), 0.5)
 	_mat_chapeau = _mat(_couleur_peau(sk, "chapeau", "#c8a24a"), 0.7)
+	_mat_cape = _mat(_couleur_peau(sk, "cape", "#4e7a4c"), 0.85)
 
 	_racine = Node3D.new()
 	_racine.name = "Racine"
@@ -67,43 +71,65 @@ func construire(joueur_2d: Node2D) -> void:
 	# donne la profondeur de marche à la caméra de profil) ---
 	var pw := float(Donnees.pw) / PXU        # 1.4
 	var ph := float(Donnees.ph) / PXU        # 2.2
-	_jambe_g = _creer_jambe(_mat_corps, -pw * 0.28)
-	_jambe_d = _creer_jambe(_mat_corps, pw * 0.28)
-	_racine.add_child(_jambe_g)
-	_racine.add_child(_jambe_d)
+	for ox in [-pw * 0.26, pw * 0.26]:
+		var j := _creer_jambe(_mat_corps, _mat_salo, ox)
+		_jambes.append(j)
+		_racine.add_child(j["hanche"])
 
 	# --- corps : capsule lisse + salopette (bas) ---
+	# REFONTE DA proportions : torse fin (largueur ~0.5 × hauteur) au lieu
+	# de la capsule « guimauve » (rayon = largeur corps entier) qui avalait
+	# les jambes ; tête ≈ 1/4 de la silhouette (référence idle test).
 	var corps := MeshInstance3D.new()
 	var cap := CapsuleMesh.new()
-	cap.radius = pw * 0.5
-	cap.height = ph * 0.72
+	cap.radius = pw * 0.26
+	cap.height = ph * 0.62
 	corps.mesh = cap
-	corps.position = Vector3(0.0, ph * 0.62, 0.0)
+	corps.position = Vector3(0.0, ph * 0.60, 0.0)
 	corps.material_override = _mat_corps
 	_racine.add_child(corps)
 	var salo := MeshInstance3D.new()
 	var sc := CapsuleMesh.new()
-	sc.radius = pw * 0.52
-	sc.height = ph * 0.5
+	sc.radius = pw * 0.28
+	sc.height = ph * 0.42
 	salo.mesh = sc
-	salo.position = Vector3(0.0, ph * 0.42, 0.0)
+	salo.position = Vector3(0.0, ph * 0.48, 0.0)
 	salo.material_override = _mat_salo
 	_racine.add_child(salo)
 
 	# --- bras (pendule opposé aux jambes) ---
-	_bras_g = _creer_bras(_mat_corps, -pw * 0.55)
-	_bras_d = _creer_bras(_mat_corps, pw * 0.55)
-	_racine.add_child(_bras_g)
-	_racine.add_child(_bras_d)
+	for ox in [-pw * 0.34, pw * 0.34]:
+		var b := _creer_bras(_mat_corps, ox)
+		_bras.append(b)
+		_racine.add_child(b["epaule"])
+	# cape : deux panneaux (haut + panache bas) sur pivot au haut du dos —
+	# flottaison arrière pilotée par vitesse/air dans _maj_poses
+	_cape = Node3D.new()
+	_cape.position = Vector3(0.0, ph * 0.66, -pw * 0.24)
+	var cape_m := MeshInstance3D.new()
+	var cb := BoxMesh.new()
+	cb.size = Vector3(pw * 0.64, ph * 0.55, 0.05)
+	cape_m.mesh = cb
+	cape_m.position = Vector3(0.0, -ph * 0.28, -0.02)
+	cape_m.material_override = _mat_cape
+	_cape.add_child(cape_m)
+	var cape_col := MeshInstance3D.new()
+	var cb2 := BoxMesh.new()
+	cb2.size = Vector3(pw * 0.45, ph * 0.26, 0.05)
+	cape_col.mesh = cb2
+	cape_col.position = Vector3(0.0, -ph * 0.58, -0.03)
+	cape_col.material_override = _mat_cape
+	_cape.add_child(cape_col)
+	_racine.add_child(_cape)
 
 	# --- tête + cheveux + yeux ---
 	_tete = Node3D.new()
-	_tete.position = Vector3(0.0, ph * 0.98, 0.0)
+	_tete.position = Vector3(0.0, ph * 0.92, 0.0)
 	_racine.add_child(_tete)
 	var crane := MeshInstance3D.new()
 	var sp := SphereMesh.new()
-	sp.radius = pw * 0.42
-	sp.height = pw * 0.84
+	sp.radius = pw * 0.20
+	sp.height = pw * 0.40
 	sp.radial_segments = 14
 	sp.rings = 10
 	crane.mesh = sp
@@ -111,29 +137,29 @@ func construire(joueur_2d: Node2D) -> void:
 	_tete.add_child(crane)
 	var calotte := MeshInstance3D.new()
 	var cal := SphereMesh.new()
-	cal.radius = pw * 0.45
-	cal.height = pw * 0.55
+	cal.radius = pw * 0.22
+	cal.height = pw * 0.26
 	cal.radial_segments = 14
 	cal.rings = 6
 	calotte.mesh = cal
-	calotte.position = Vector3(0.0, pw * 0.18, 0.0)
+	calotte.position = Vector3(0.0, pw * 0.10, 0.0)
 	calotte.material_override = _mat_cheveux
 	_tete.add_child(calotte)
 	# mèche avant (côté regard)
 	_mèche = MeshInstance3D.new()
 	var meche := BoxMesh.new()
-	meche.size = Vector3(0.14, 0.22, 0.14)
+	meche.size = Vector3(0.10, 0.16, 0.10)
 	_mèche.mesh = meche
-	_mèche.position = Vector3(0.0, pw * 0.1, pw * 0.42)
+	_mèche.position = Vector3(0.0, pw * 0.06, pw * 0.20)
 	_mèche.material_override = _mat_cheveux
 	_tete.add_child(_mèche)
 	# yeux (clignement lent : identique au 2D, sin(tps*1.1+2.0))
-	for ox in [-0.14, 0.14]:
+	for ox in [-0.09, 0.09]:
 		var oeil := MeshInstance3D.new()
 		var oe := BoxMesh.new()
-		oe.size = Vector3(0.1, 0.18, 0.06)
+		oe.size = Vector3(0.07, 0.12, 0.05)
 		oeil.mesh = oe
-		oeil.position = Vector3(ox, 0.02, pw * 0.4)
+		oeil.position = Vector3(ox, 0.0, pw * 0.18)
 		oeil.material_override = _mat_yeux
 		_tete.add_child(oeil)
 		_yeux.append({"node": oeil, "base_h": 1.0})
@@ -143,22 +169,22 @@ func construire(joueur_2d: Node2D) -> void:
 	if v_chapeau != null and String(v_chapeau) != "":
 		var bord := MeshInstance3D.new()
 		var bm := CylinderMesh.new()
-		bm.top_radius = pw * 0.75
-		bm.bottom_radius = pw * 0.75
-		bm.height = 0.06
+		bm.top_radius = pw * 0.50
+		bm.bottom_radius = pw * 0.50
+		bm.height = 0.05
 		bm.radial_segments = 16
 		bord.mesh = bm
-		bord.position = Vector3(0.0, pw * 0.42, 0.0)
+		bord.position = Vector3(0.0, pw * 0.22, 0.0)
 		bord.material_override = _mat_chapeau
 		_tete.add_child(bord)
 		var couronne := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
-		cm.top_radius = pw * 0.42
-		cm.bottom_radius = pw * 0.46
-		cm.height = 0.34
+		cm.top_radius = pw * 0.28
+		cm.bottom_radius = pw * 0.32
+		cm.height = 0.26
 		cm.radial_segments = 16
 		couronne.mesh = cm
-		couronne.position = Vector3(0.0, pw * 0.6, 0.0)
+		couronne.position = Vector3(0.0, pw * 0.38, 0.0)
 		couronne.material_override = _mat_chapeau
 		_tete.add_child(couronne)
 
@@ -203,6 +229,12 @@ func construire(joueur_2d: Node2D) -> void:
 # ============================================================
 
 func _detecter_mode_carte() -> void:
+	# REFONTE DA (déc. 2026) : le rig procédural 3D est le rendu principal
+	# du mode 2.5D (animation cohérente garantie par le moteur). La carte
+	# sprite peinte (sheets générés, poses incohérentes) n'est plus un
+	# repli automatique : elle exige l'option de sauvegarde « carte_jacques ».
+	if not bool(Sauvegarde.options.get("carte_jacques", false)):
+		return
 	var a: Variant = _j.get("_anim")
 	if not (a is AnimatedSprite2D):
 		return
@@ -230,30 +262,69 @@ func _detecter_mode_carte() -> void:
 
 # --- helpers de construction ---
 
-func _creer_jambe(col: StandardMaterial3D, ox: float) -> Node3D:
-	# nœud pivot à la hanche ; la boîte descend en -y local
-	var pivot := Node3D.new()
-	pivot.position = Vector3(ox, 0.5, 0.0)
-	var m := MeshInstance3D.new()
+func _creer_jambe(col: StandardMaterial3D, salo: StandardMaterial3D,
+							ox: float) -> Dictionary:
+	# hanche (pivot) → cuisse → genou (pivot) → tibia + botte. Longueur
+	# totale 1.0 u (hanche à y=1.0 → pieds à 0). Balancement en rotation.z
+	# = plan écran de la caméra de profil (rotation.x = profondeur = faux
+	# pas pour une vue de côté — bug d'axe corrigé dans la refonte DA).
+	var hanche := Node3D.new()
+	hanche.position = Vector3(ox, 1.0, 0.0)
+	var cuisse := MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(0.20, 0.50, 0.20)
+	cuisse.mesh = cm
+	cuisse.position = Vector3(0.0, -0.25, 0.0)
+	cuisse.material_override = salo
+	hanche.add_child(cuisse)
+	var genou := Node3D.new()
+	genou.position = Vector3(0.0, -0.50, 0.0)
+	hanche.add_child(genou)
+	var tibia := MeshInstance3D.new()
+	var tm := BoxMesh.new()
+	tm.size = Vector3(0.17, 0.42, 0.17)
+	tibia.mesh = tm
+	tibia.position = Vector3(0.0, -0.21, 0.0)
+	tibia.material_override = col
+	genou.add_child(tibia)
+	var botte := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.22, 0.55, 0.22)
-	m.mesh = bm
-	m.position = Vector3(0.0, -0.27, 0.0)
-	m.material_override = col
-	pivot.add_child(m)
-	return pivot
+	bm.size = Vector3(0.24, 0.16, 0.34)
+	botte.mesh = bm
+	botte.position = Vector3(0.0, -0.44, 0.06)
+	botte.material_override = salo
+	genou.add_child(botte)
+	return {"hanche": hanche, "genou": genou}
 
-func _creer_bras(col: StandardMaterial3D, ox: float) -> Node3D:
-	var pivot := Node3D.new()
-	pivot.position = Vector3(ox, 1.35, 0.0)
-	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.16, 0.5, 0.16)
-	m.mesh = bm
-	m.position = Vector3(0.0, -0.24, 0.0)
-	m.material_override = col
-	pivot.add_child(m)
-	return pivot
+func _creer_bras(col: StandardMaterial3D, ox: float) -> Dictionary:
+	# épaule (pivot) → haut-bras → coude (pivot) → avant-bras + main
+	var epaule := Node3D.new()
+	epaule.position = Vector3(ox, 1.50, 0.0)
+	var haut := MeshInstance3D.new()
+	var hm := BoxMesh.new()
+	hm.size = Vector3(0.14, 0.40, 0.14)
+	haut.mesh = hm
+	haut.position = Vector3(0.0, -0.20, 0.0)
+	haut.material_override = col
+	epaule.add_child(haut)
+	var coude := Node3D.new()
+	coude.position = Vector3(0.0, -0.40, 0.0)
+	epaule.add_child(coude)
+	var avant := MeshInstance3D.new()
+	var am := BoxMesh.new()
+	am.size = Vector3(0.12, 0.34, 0.12)
+	avant.mesh = am
+	avant.position = Vector3(0.0, -0.17, 0.0)
+	avant.material_override = col
+	coude.add_child(avant)
+	var main := MeshInstance3D.new()
+	var mm := BoxMesh.new()
+	mm.size = Vector3(0.14, 0.14, 0.14)
+	main.mesh = mm
+	main.position = Vector3(0.0, -0.36, 0.0)
+	main.material_override = col
+	coude.add_child(main)
+	return {"epaule": epaule, "coude": coude}
 
 # couleur de skin tolérante aux null (ex. «chapeau» : null = absent)
 func _couleur_peau(sk: Dictionary, cle: String, defaut: String) -> Color:
@@ -291,6 +362,7 @@ func miroir(delta: float) -> void:
 	var py0 := -(float(_j.y) + float(Donnees.ph)) / PXU
 	if _j.au_sol and not _etait_sol:
 		_pousser(cx0, py0, 6, 1.4)
+		_t_land = 0.18   # absorption d'atterrissage (genoux qui amortissent)
 	elif _j.au_sol and absf(_j.vx) > 60.0:
 		_t_pas += delta
 		if _t_pas >= 0.13:
@@ -351,20 +423,8 @@ func miroir(delta: float) -> void:
 	if _mèche != null:
 		_mèche.position.x = float(_j.face) * pw * 0.1
 
-	# ---- jambes : pendule de course sin(tps*16) (comme le 2D) ----
-	var amp_jambes := 0.0
-	var amp_bras := 0.0
-	if _j.au_sol and abs(_j.vx) > 30.0:
-		amp_jambes = sin(_tps * 16.0) * 0.62
-		amp_bras = -amp_jambes
-	elif not _j.au_sol:
-		# pose air : jambes repliées, bras levés
-		amp_jambes = 0.3 if _j.vy < 0.0 else -0.25
-		amp_bras = -0.5
-	_jambe_g.rotation.x = amp_jambes
-	_jambe_d.rotation.x = -amp_jambes
-	_bras_g.rotation.x = amp_bras
-	_bras_d.rotation.x = -amp_bras
+	# ---- poses : cible par état + lissage exponentiel (zéro à-coups) ----
+	_maj_poses(delta)
 	if _j.etat == "dash":
 		# étirement directionnel du dash
 		_racine.scale.x *= 1.25
@@ -454,6 +514,91 @@ func _maj_poussiere(delta: float) -> void:
 		else:
 			_mm_poussiere.set_instance_transform(i, nul)
 		i += 1
+
+# ============================================================
+# Système de poses (refonte DA déc. 2026)
+# ============================================================
+# Cibles de pose par état (angles en radians) puis lissage exponentiel
+# vers les cibles → transitions sans à-coups entre idle/marche/course/
+# air/dash/hurt. Le cycle de course avance avec la DISTANCE parcourue
+# (pas une horloge fixe) → cadence synchronisée à la vitesse réelle.
+# Balancement en rotation.z = plan écran de la caméra de profil ; tous
+# les angles sont multipliés par face (miroir du personnage).
+func _maj_poses(delta: float) -> void:
+	var tp := {}
+	var face := float(_j.face)
+	var vx := absf(float(_j.vx))
+	if String(_j.etat) == "hurt":
+		tp = {"hg": -0.30, "kg": 0.50, "hd": -0.20, "kd": 0.60,
+			"sg": -2.10, "eg": 1.10, "sd": -2.10, "ed": 1.10,
+			"cape": 0.40, "nod": -0.25}
+	elif String(_j.etat) == "dash":
+		tp = {"hg": -0.30, "kg": 0.55, "hd": -0.12, "kd": 0.65,
+			"sg": -1.90, "eg": 0.45, "sd": -1.70, "ed": 0.55,
+			"cape": 1.50, "nod": 0.18}
+	elif not bool(_j.au_sol):
+		if float(_j.vy) < 0.0:   # montée : jambes repliées, bras en haut
+			tp = {"hg": -0.85, "kg": 1.35, "hd": -0.50, "kd": 0.95,
+				"sg": -2.20, "eg": 0.55, "sd": -1.90, "ed": 0.65,
+				"cape": 1.25, "nod": 0.10}
+		else:                     # chute : jambes écartées, bras ouverts
+			tp = {"hg": 0.28, "kg": 0.55, "hd": -0.18, "kd": 0.75,
+				"sg": -0.95, "eg": 0.75, "sd": -0.75, "ed": 0.80,
+				"cape": 1.60, "nod": -0.08}
+	elif vx > 30.0:               # course : cycle sin/cos plein amplitude
+		var s := sin(_phase)
+		var c := cos(_phase)
+		tp = {"hg": s * 0.58, "hd": -s * 0.58,
+			"kg": 0.18 + 0.62 * maxf(0.0, -c), "kd": 0.18 + 0.62 * maxf(0.0, c),
+			"sg": -s * 0.50 - 0.18, "sd": s * 0.50 - 0.18,
+			"eg": 0.95 + 0.30 * s, "ed": 0.95 - 0.30 * s,
+			"cape": 0.85 + clampf(vx / 240.0, 0.0, 1.0) * 0.55, "nod": 0.06}
+	elif vx > 8.0:                # marche : même cycle, amplitude réduite
+		var s := sin(_phase)
+		tp = {"hg": s * 0.22, "hd": -s * 0.22,
+			"kg": 0.10 + 0.22 * maxf(0.0, -cos(_phase)),
+			"kd": 0.10 + 0.22 * maxf(0.0, cos(_phase)),
+			"sg": -s * 0.18 - 0.06, "sd": s * 0.18 - 0.06,
+			"eg": 0.45, "ed": 0.45, "cape": 0.35, "nod": 0.02}
+	else:                         # idle : respiration + appui lent
+		var b := sin(_tps * 1.9)
+		tp = {"hg": 0.05 * b, "hd": -0.05 * b, "kg": 0.08, "kd": 0.08,
+			"sg": 0.07 * sin(_tps * 1.9 + 1.0), "sd": -0.07 * sin(_tps * 1.9 + 1.0),
+			"eg": 0.28, "ed": 0.28, "cape": 0.16 + 0.05 * sin(_tps * 2.3), "nod": 0.0}
+	# absorption d'atterrissage : genoux qui amortissent pendant 0.18 s
+	if _t_land > 0.0:
+		_t_land = maxf(0.0, _t_land - delta)
+		var w := _t_land / 0.18
+		for k in ["hg", "hd"]:
+			tp[k] = lerpf(float(tp[k]), -0.38, w)
+		for k in ["kg", "kd"]:
+			tp[k] = lerpf(float(tp[k]), 0.95, w)
+		tp["nod"] = lerpf(float(tp["nod"]), 0.22, w)
+	# avancement de la phase : distance parcourue (cadence = vitesse)
+	if bool(_j.au_sol) and vx > 8.0:
+		_phase += vx * 0.062 * delta * (1.0 if vx > 30.0 else 0.6)
+	# lissage exponentiel vers les cibles (aucun à-coup entre états)
+	var a := 1.0 - exp(-13.0 * delta)
+	for k in tp.keys():
+		var cur: float = float(_ang.get(k, tp[k]))
+		_ang[k] = lerpf(cur, float(tp[k]), a)
+	# application (angles × face : « avant » = côté du regard)
+	var jg: Dictionary = _jambes[0]
+	var jd: Dictionary = _jambes[1]
+	jg["hanche"].rotation.z = float(_ang["hg"]) * face
+	jg["genou"].rotation.z = -float(_ang["kg"]) * face
+	jd["hanche"].rotation.z = float(_ang["hd"]) * face
+	jd["genou"].rotation.z = -float(_ang["kd"]) * face
+	var bg: Dictionary = _bras[0]
+	var bd: Dictionary = _bras[1]
+	bg["epaule"].rotation.z = float(_ang["sg"]) * face
+	bg["coude"].rotation.z = -float(_ang["eg"]) * face
+	bd["epaule"].rotation.z = float(_ang["sd"]) * face
+	bd["coude"].rotation.z = -float(_ang["ed"]) * face
+	# tête : contre-inclinaison douce du cycle + regard
+	_tete.rotation.z = -float(_ang["nod"]) * face
+	# cape : flottaison arrière (opposée au regard) + flare par vitesse
+	_cape.rotation.z = -float(_ang["cape"]) * face
 
 # ---- miroir du mode carte : lit transform/animation/frame du 2D ----
 
@@ -554,7 +699,7 @@ func _maj_afterimages() -> void:
 
 func _appliquer_alpha(a: float) -> void:
 	var mats: Array = [_mat_corps, _mat_salo, _mat_cheveux, _mat_echarpe,
-		_mat_yeux, _mat_chapeau]
+		_mat_yeux, _mat_chapeau, _mat_cape]
 	for m in mats:
 		if a >= 1.0:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED

@@ -604,7 +604,50 @@ func _creer_terrains(theme: Dictionary) -> void:
 			racine.add_child(trim)
 	# ligne d'arête peinte : remplace les marches par Rect2 du 2D
 	_creer_lisere(racine, mat_bord)
+	_creer_props(racine, mat_org, mat_corps, liserets)
 
+
+# ---- lot décor « récents » (refonte DA déc. 2026) ----
+# Roches 3D déterministes posées sur les arêtes praticables : couche de
+# détail mi-plan qui casse les longues silhouettes plates et donne une
+# profondeur lisible (parallaxe naturelle avec la caméra ortho). Posées
+# LÉGEREMENT DERRIÈRE le plan de jeu (z<0) pour ne jamais occulter le
+# joueur ni les surfaces praticables.
+func _creer_props(racine: Node3D, mat_org: StandardMaterial3D,
+		mat_corps: StandardMaterial3D, runs: Array) -> void:
+	if runs.is_empty():
+		return
+	var mat_roche: StandardMaterial3D = mat_org if mat_org != null else mat_corps
+	var hach := 0
+	for rr in runs:
+		hach += 1
+		var x0 := float(rr["x0"])
+		var x1 := float(rr["x1"])
+		var y := float(rr["y"])
+		var lg := x1 - x0
+		if lg < 8.0:
+			continue
+		var n := int(lg / 30.0)
+		for i in range(n):
+			var g := float(hach * 31 + i * 7)
+			if Utl.hachoir(g + 0.7) < 0.35:
+				continue   # espacement : arêtes pas partout
+			var px := lerpf(x0 + 2.0, x1 - 2.0, Utl.hachoir(g))
+			var pz := -0.6 - Utl.hachoir(g + 1.3) * 1.4
+			var mi := MeshInstance3D.new()
+			var sp := SphereMesh.new()
+			var r0 := 0.30 + Utl.hachoir(g + 4.1) * 0.50
+			sp.radius = r0
+			sp.height = r0 * (0.9 + Utl.hachoir(g + 5.2) * 0.7)
+			sp.radial_segments = 7
+			sp.rings = 5
+			mi.mesh = sp
+			mi.position = Vector3(px, y + r0 * 0.20, pz)
+			mi.rotation = Vector3(0.0, Utl.hachoir(g + 6.3) * 6.28, 0.0)
+			mi.scale = Vector3(1.0 + Utl.hachoir(g + 7.4) * 0.5, 1.0, 0.8)
+			mi.material_override = mat_roche
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			racine.add_child(mi)
 
 func _creer_profil(runs: Array) -> void:
 	# Profil de crête échantillonné (0.2 u) puis lissé par moyenne
