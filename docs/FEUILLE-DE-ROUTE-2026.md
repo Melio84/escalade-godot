@@ -239,3 +239,24 @@
   `r_hd_avant.png` / `r_hd_zoom2.png` / `r_hd_comparaison_joueur.png`,
   aperçus `captures/jacques_pipeline/apercu_poses_hd.png` +
   `apercu_run_hd.gif`.
+- 2026-12-10 (nuit 2, non supervisée) : mission DA — reprise après handoff.
+  FAIT : workflows ComfyUI de l'utilisateur récupérés via l'API HTTP du
+  serveur (`GET /userdata?dir=workflows` puis `GET /userdata/workflows%2F<nom>`
+  — le `%2F` est obligatoire, sinon 404) → `tools/comfy/wf_img2img.json`
+  (« image to image with prompt », MiniMax H3 img2img + Prompt Enhancer
+  Qwen3.5) et `tools/comfy/wf_qwen_t2i.json` (« qwen text to img »).
+  Graphe API reconstruit à l'identique (réglages du live de l'utilisateur :
+  KSampler steps 11 / cfg 1.8 / euler / simple / denoise 1.00 ; resize
+  « scale total pixels » 8 MP ; PE activé) → `tools/comfy/gen_pose.py`
+  (upload ancre idle + POST /prompt + polling + options `--megapixels`
+  et `--no-pe`). Ancre `jacques_anchor_idle.png` uploadée dans input/.
+  ⛔ INCIDENT (règle d'arrêt appliquée) : 1ʳᵉ génération (runA_contact)
+  acceptée et exécutée ~20 min (GPU 8→47 %, VRAM 15,6/16,3 Go) puis le
+  serveur ComfyUI a DISPARU (connexion refusée, aucun processus Comfy/
+  python restant, logs inaccessibles — dossier hors périmètre de lecture).
+  Cause probable : épuisement RAM/VRAM (RAM libre ≈ 0,9 Go avant lancement ;
+  pipeline complet = UNet 21 Go + CLIP 32B 25 Go + PE 9B en même temps).
+  AUCUNE régénération enchaînée (consigne utilisateur). Aucune image
+  produite. À la reprise : relancer ComfyUI (utilisateur) puis relancer
+  `gen_pose.py` ; si rechute → proposer `--megapixels 4` (note du workflow)
+  et/ou `--no-pe` (l'option existe, default = réglages de l'utilisateur).
