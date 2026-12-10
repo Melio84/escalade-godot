@@ -527,3 +527,15 @@ replié suit la moitié du flare de la cape (`_ang["cape"]×0.12`) + sin idle.
 Capture jp_v12 idle : rendu intact, zéro SCRIPT ERROR. PROCHAINES ÉTAPES :
 file §6 (décors) — accord utilisateur requis ; sinon cycle 7 (cheveux qui
 portent au saut, poings, traîne d'écharpe au demi-tour).
+
+2026-12-10 (nuit 3, lot Jacques — cycle 7) : PASSE AA cheveux qui
+portent au saut — en montée (vy>0 × `_w_air`) la mèche principale et la
+liste de mèches soulèvent (`-air_lift`, 0.16 rad max) → la masse
+capillaire traîne la tête qui monte ; PASSE DD poussée de fin de foulée
+— en course (vx>30) la cheville de la jambe arrière tend
+(`clampf(-hanche,0,0.66)×0.35`, rotation.x+ = orteil bas) → la foulée
+pousse le sol au lieu de traîner. Captures jp_v13 run/saut (boxes
+recalculées : en démo la caméra pane → le joueur court vers l'écran
+(758,808) pleine résolution, saut ~(1080,688)) : foulée lisible, pose
+aérienne intacte, zéro SCRIPT ERROR. PROCHAINES ÉTAPES : file §6
+(décors) — accord utilisateur requis ; sinon cycle 8.

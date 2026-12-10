@@ -760,16 +760,22 @@ func miroir(delta: float) -> void:
 		amp_mèche = 0.16
 		vit_mèche = 7.0
 		amp_liste = 0.10
+	# cheveux qui portent au saut : en montée, la masse capillaire soulève
+	# (motion secondaire synchronisée à la vélocité verticale — le cheveu
+	# traîne la tête qui monte)
+	var air_lift := 0.0
+	if not bool(_j.au_sol) and float(_j.vy) > 0.0:
+		air_lift = _w_air * 0.16
 	_tete.rotation.y = -float(_j.face) * 0.35 + sin(_tps * 0.6) * osc_reg
 	if _mèche != null:
 		_mèche.position.x = float(_j.face) * pw * 0.1
-		_mèche.rotation.z = sin(_tps * vit_mèche) * amp_mèche
+		_mèche.rotation.z = sin(_tps * vit_mèche) * amp_mèche - air_lift
 	# motion secondaire des mèches : la masse capillaire vit (sin
 	# déphasé par mèche) — jamais un casque figé
 	for i in _mèches_list.size():
 		var rec: Array = _mèches_list[i]
 		(rec[0] as Node3D).rotation.z = float(rec[1]) + \
-			sin(_tps * 1.3 + float(i) * 1.1) * amp_liste
+			sin(_tps * 1.3 + float(i) * 1.1) * amp_liste - air_lift * 0.6
 
 	# ---- poses : cible par état + lissage exponentiel (zéro à-coups) ----
 	_maj_poses(delta)
@@ -1018,6 +1024,14 @@ func _maj_poses(delta: float) -> void:
 		clampf(float(_ang["kg"]) - hg_a, -0.65, 0.45)
 	(jd["cheville"] as Node3D).rotation.x = \
 		clampf(float(_ang["kd"]) - hd_a, -0.65, 0.45)
+	# poussée de fin de foulée : en course, la jambe arrière tend la
+	# cheville (rotation.x + = orteil vers le bas) → la foulée pousse le
+	# sol au lieu de traîner ; amplitude bornée (pas de pointes figées)
+	if vx > 30.0:
+		(jg["cheville"] as Node3D).rotation.x += \
+			clampf(-hg_a, 0.0, 0.66) * 0.35
+		(jd["cheville"] as Node3D).rotation.x += \
+			clampf(-hd_a, 0.0, 0.66) * 0.35
 	# motion secondaire : le déroulé de corde pend à la hanche se balance
 	# avec la foulée (l'équipement du grimpeur vit) + tressaut à
 	# l'atterrissage via _cape_imp (follow-through synchronisé)
