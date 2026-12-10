@@ -362,56 +362,83 @@ func _creer_jambe(salo: StandardMaterial3D, bottes: StandardMaterial3D,
 	# pas pour une vue de côté — bug d'axe corrigé dans la refonte DA).
 	var hanche := Node3D.new()
 	hanche.position = Vector3(ox, 1.0, 0.0)
+	# REFONTE DA rendu : capsules au lieu de boîtes — membres souples,
+	# style plateforme moderne ; joints recouverts par les chevauchements
+	# (pas de coutures visibles), palette inchangée.
 	var cuisse := MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(0.20, 0.50, 0.20)
+	var cm := CapsuleMesh.new()
+	cm.radius = 0.105
+	cm.height = 0.60
+	cm.radial_segments = 10
+	cm.rings = 6
 	cuisse.mesh = cm
-	cuisse.position = Vector3(0.0, -0.25, 0.0)
+	cuisse.position = Vector3(0.0, -0.24, 0.0)
 	cuisse.material_override = salo
 	hanche.add_child(cuisse)
 	var genou := Node3D.new()
 	genou.position = Vector3(0.0, -0.50, 0.0)
 	hanche.add_child(genou)
 	var tibia := MeshInstance3D.new()
-	var tm := BoxMesh.new()
-	tm.size = Vector3(0.17, 0.42, 0.17)
+	var tm := CapsuleMesh.new()
+	tm.radius = 0.088
+	tm.height = 0.50
+	tm.radial_segments = 10
+	tm.rings = 6
 	tibia.mesh = tm
-	tibia.position = Vector3(0.0, -0.21, 0.0)
+	tibia.position = Vector3(0.0, -0.20, 0.0)
 	tibia.material_override = salo
 	genou.add_child(tibia)
+	# cheville (pivot) : la botte compense hanche+genou → semelle à plat
+	# dans les phases d'appui, pointe/talon légèrement tendus ailleurs
+	# (foulée lisible de profil ; compensation partielle par clamp)
+	var cheville := Node3D.new()
+	cheville.position = Vector3(0.0, -0.42, 0.0)
+	genou.add_child(cheville)
 	var botte := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.24, 0.16, 0.34)
 	botte.mesh = bm
-	botte.position = Vector3(0.0, -0.44, 0.06)
+	botte.position = Vector3(0.0, -0.06, 0.06)
 	botte.material_override = bottes
-	genou.add_child(botte)
-	return {"hanche": hanche, "genou": genou}
+	cheville.add_child(botte)
+	return {"hanche": hanche, "genou": genou, "cheville": cheville}
 
 func _creer_bras(col: StandardMaterial3D, ox: float) -> Dictionary:
 	# épaule (pivot) → haut-bras → coude (pivot) → avant-bras + main
 	var epaule := Node3D.new()
 	epaule.position = Vector3(ox, 1.50, 0.0)
+	# REFONTE DA rendu : capsules (membres souples, style plateforme
+	# moderne), palette inchangée
 	var haut := MeshInstance3D.new()
-	var hm := BoxMesh.new()
-	hm.size = Vector3(0.14, 0.40, 0.14)
+	var hm := CapsuleMesh.new()
+	hm.radius = 0.072
+	hm.height = 0.46
+	hm.radial_segments = 8
+	hm.rings = 5
 	haut.mesh = hm
-	haut.position = Vector3(0.0, -0.20, 0.0)
+	haut.position = Vector3(0.0, -0.19, 0.0)
 	haut.material_override = col
 	epaule.add_child(haut)
 	var coude := Node3D.new()
 	coude.position = Vector3(0.0, -0.40, 0.0)
 	epaule.add_child(coude)
 	var avant := MeshInstance3D.new()
-	var am := BoxMesh.new()
-	am.size = Vector3(0.12, 0.34, 0.12)
+	var am := CapsuleMesh.new()
+	am.radius = 0.062
+	am.height = 0.40
+	am.radial_segments = 8
+	am.rings = 5
 	avant.mesh = am
-	avant.position = Vector3(0.0, -0.17, 0.0)
+	avant.position = Vector3(0.0, -0.16, 0.0)
 	avant.material_override = _mat_peau   # avant-bras nus (référence idle)
 	coude.add_child(avant)
 	var main := MeshInstance3D.new()
-	var mm := BoxMesh.new()
-	mm.size = Vector3(0.14, 0.14, 0.14)
+	# main = sphère (mitaine) : silhouette arrondie plutôt que cube
+	var mm := SphereMesh.new()
+	mm.radius = 0.085
+	mm.height = 0.17
+	mm.radial_segments = 8
+	mm.rings = 6
 	main.mesh = mm
 	main.position = Vector3(0.0, -0.36, 0.0)
 	main.material_override = _mat_peau
@@ -518,6 +545,13 @@ func miroir(delta: float) -> void:
 	# inclinaison sur l'axe X local : une fois la racine en lacet 3/4, X
 	# local ≈ axe écran → la pente penche vers l'avant du regard.
 	_racine.rotation.x = tilt
+	# léger roll latéral de foulée (2×/cycle, course nerveuse) — petit
+	# roulis corporel, pas un axe de membre (cf. piège lacet racine)
+	var roll := 0.0
+	if bool(_j.au_sol) and absf(_j.vx) > 30.0:
+		roll = sin(_phase) * 0.035 * \
+			clampf(absf(_j.vx) / 240.0, 0.3, 1.0)
+	_racine.rotation.z = roll
 	_racine.scale = Vector3(_j.squash_x, _j.squash_y, 1.0)
 
 	# ---- regard : léger lacet vers la caméra + mèche côté face ----
@@ -700,10 +734,18 @@ func _maj_poses(delta: float) -> void:
 	# gauche/droite vient du lacet de la racine)
 	var jg: Dictionary = _jambes[0]
 	var jd: Dictionary = _jambes[1]
-	jg["hanche"].rotation.x = float(_ang["hg"])
+	var hg_a := float(_ang["hg"])
+	var hd_a := float(_ang["hd"])
+	jg["hanche"].rotation.x = hg_a
 	jg["genou"].rotation.x = -float(_ang["kg"])
-	jd["hanche"].rotation.x = float(_ang["hd"])
+	jd["hanche"].rotation.x = hd_a
 	jd["genou"].rotation.x = -float(_ang["kd"])
+	# cheville : compense la pente tibia (hanche − genou) → semelle à plat
+	# à l'appui ; clamp partiel → pointe/talon restent vivants au swing
+	(jg["cheville"] as Node3D).rotation.x = \
+		clampf(float(_ang["kg"]) - hg_a, -0.65, 0.45)
+	(jd["cheville"] as Node3D).rotation.x = \
+		clampf(float(_ang["kd"]) - hd_a, -0.65, 0.45)
 	var bg: Dictionary = _bras[0]
 	var bd: Dictionary = _bras[1]
 	bg["epaule"].rotation.x = float(_ang["sg"])
@@ -726,6 +768,10 @@ func _maj_poses(delta: float) -> void:
 	# cape : flottaison arrière (opposée au regard) + flare par vitesse —
 	# axe X local = basculement vers l'arrière une fois la racine en lacet
 	_cape.rotation.x = float(_ang["cape"])
+	# flottement secondaire : léger lacet de la cape (plus ample quand
+	# le flare est grand) → la cape vit même à l'arrêt
+	_cape.rotation.y = sin(_tps * 2.7) * \
+		(0.04 + float(_ang["cape"]) * 0.05)
 
 # ---- miroir du mode carte : lit transform/animation/frame du 2D ----
 

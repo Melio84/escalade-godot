@@ -368,3 +368,28 @@ OK), r_vivant6 (spores + rim OK), zéro SCRIPT ERROR ; imports `.import` des
 créatures commités. PROCHAINES ÉTAPES : branche premier plan (asset branche_2k,
 détourage à arbitrer — fond noir inadapté au luminance, envisager Krita),
 foulée au sol à recontrôler, généralisation autres thèmes (accord requis).
+
+2026-12-10 (nuit 2, lot rendu/mouvement Jacques v2) : poursuite « améliore
+le rendu et le mouvement de Jacques » (tâche unique demandée ; créatures
+statiques/sans collision consignées pour le lot suivant ; aucun outil
+externe installé — le rig procédural + Sculta suffisent, UniRig/dream loop
+non requis pour l'instant). FAIT (`joueur_3d.gd`) : (1) membres boîtes →
+capsules (cuisse/tibia/haut-bras/avant-bras, joints recouverts par
+chevauchement, radial 8–10 segments), mains → sphères « mitaines » —
+silhouette souple style plateforme moderne, palette inchangée ; (2) NOUVEAU
+pivot cheville par jambe : la botte compense la pente tibia (hanche −
+genou) → semelle à plat à l'appui, clamps ±(0.65/0.45) pour garder
+pointe/talon vivants au swing ; (3) roll latéral de foulée sur la racine
+(sin(phase)×0.035×facteur vitesse, uniquement au sol en course) ; (4) cape :
+flottement secondaire en lacet (sin(tps×2.7), amplitude ∝ flare). CAPTURES :
+r_jacq_idle4k (gros plan validé : capsules, capuchon, foulard, rim chaud),
+r_jr_t1.4/1.7/2.0 (course : poussière de foulée, cape au flottement,
+foulée lisible), zéro SCRIPT ERROR. PIÈGES consignés : (a) GDScript — une
+expression sur plusieurs lignes exige un backslash `\` en fin de ligne
+(continuer avec `*` = Parse Error qui fait tomber TOUT le projet en
+compilation ; vérifier le log après chaque edit multi-lignes) ; (b) méthode
+validation : `--resolution 2560x1440` avant `--` donne des captures plus
+nettes pour juger le rig (`--zoom=N` reste déframing idle) ; la démo saute
+tôt → capturer la course entre 1.4 et 2.0 s. COMMIT à venir. PROCHAINES
+ÉTAPES : créatures vivantes (réactions/bob plus ample ou collision
+sensorielle — accord), décors (lot séparé), branche premier plan (Krita).
