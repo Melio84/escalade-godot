@@ -34,10 +34,13 @@ var _phase := 0.0            # phase du cycle de course (synchronisée distance)
 var _t_land := 0.0           # timer absorption d'atterrissage
 var _air_t := 0.0            # temps continu en l'air (s) — hystérésis visuelle
 var _w_air := 0.0            # poids de la pose aérienne (0 sol → 1 air)
+var _bump_y := 0.0           # micro-rebond organique sur les bosses
+var _cape_imp := 0.0         # impulse de cape sur atterrissage franc
 var _ang := {}               # angles courants lissés (cle → float)
 var _tete: Node3D
 var _yeux: Array = []         # [{node: Node3D, base_h: float}]
 var _mèche: Node3D
+var _mèches_list: Array = []  # [mesh, rot_z_base] mèches — motion secondaire
 var _halo: MeshInstance3D
 var _afterimages: Array = []  # 4 quads de traînée de dash
 var _segment_echarpe: Array = []   # 8 boîtes (ruban scarf)
@@ -187,16 +190,18 @@ func construire(joueur_2d: Node2D) -> void:
 	panache.material_override = _mat_cape
 	_cape.add_child(panache)
 	# bas déchiqueté (référence idle : bords très déchirés) — 5 dents
-	var dlentes := [0.16, 0.26, 0.20, 0.30, 0.18]
+	var dlentes := [0.14, 0.30, 0.18, 0.34, 0.20]
 	for k in 5:
 		var dent := MeshInstance3D.new()
 		var db := BoxMesh.new()
+		# dents plus contrastées (courtes/longues alternées) : l'ourlet
+		# déchiqueté de la cape doit se lire même à l'écran
 		var dl := float(dlentes[k])
 		db.size = Vector3(pw * 0.13, dl, 0.045)
 		dent.mesh = db
 		dent.position = Vector3(-pw * 0.28 + pw * 0.14 * float(k),
 			-0.97 - dl * 0.5, -0.035)
-		dent.rotation = Vector3(0.0, 0.0, -0.08 + 0.05 * float(k))
+		dent.rotation = Vector3(0.0, 0.0, -0.10 + 0.06 * float(k))
 		dent.material_override = _mat_cape
 		_cape.add_child(dent)
 	_racine.add_child(_cape)
@@ -277,6 +282,7 @@ func construire(joueur_2d: Node2D) -> void:
 		mt.rotation = Vector3(0.35 * sin(float(k) * 1.7), 0.0,
 			-0.7 + 0.3 * float(k))
 		mt.material_override = _mat_cheveux
+		_mèches_list.append([mt, mt.rotation.z])
 		_tete.add_child(mt)
 	# mèches latérales (barbes de côté) : cadrent le visage comme la
 	# référence idle — sans elles le crâne peau nu lisait « bande crème »
@@ -304,9 +310,11 @@ func construire(joueur_2d: Node2D) -> void:
 	for ox in [-0.06, 0.06]:
 		var oeil := MeshInstance3D.new()
 		var oe := BoxMesh.new()
-		oe.size = Vector3(0.05, 0.09, 0.04)
+		# yeux légèrement agrandis : à ~90 px de hauteur écran, un oeil
+		# 0.05 u tombait sous le pixel — le regard doit rester lisible
+		oe.size = Vector3(0.055, 0.10, 0.045)
 		oeil.mesh = oe
-		oeil.position = Vector3(ox, -0.01, pw * 0.145)
+		oeil.position = Vector3(ox, -0.01, pw * 0.15)
 		oeil.material_override = _mat_yeux
 		_tete.add_child(oeil)
 		_yeux.append({"node": oeil, "base_h": 1.0})
@@ -315,7 +323,7 @@ func construire(joueur_2d: Node2D) -> void:
 	var nzb := BoxMesh.new()
 	nzb.size = Vector3(0.04, 0.06, 0.05)
 	nez.mesh = nzb
-	nez.position = Vector3(0.0, -pw * 0.045, pw * 0.155)
+	nez.position = Vector3(0.0, -pw * 0.045, pw * 0.16)
 	nez.material_override = _mat_peau
 	_tete.add_child(nez)
 	# noeud d'écharpe au cou (référence idle : foulard orange noué)
@@ -612,9 +620,10 @@ func miroir(delta: float) -> void:
 		if _air_t > 0.12:
 			_pousser(cx0, py0, 12, 2.1, "atterrissage")
 			_t_land = 0.18   # absorption d'atterrissage (genoux qui amortissent)
+			_cape_imp = 0.6  # la cape suit le corps à l'impact (follow-through)
 		else:
 			_pousser(cx0 - float(_j.face) * 0.25, py0, 3, 1.0, "foulée")
-	elif _j.au_sol and absf(_j.vx) > 60.0:
+	elif (bool(_j.au_sol) or _air_t < 0.12) and absf(_j.vx) > 60.0:
 		_t_pas += delta
 		# cadence de foulée liée à la vitesse (puff orienté arrière)
 		var interv := 0.16 - 0.09 * clampf(absf(_j.vx) / 240.0, 0.0, 1.0)
@@ -674,6 +683,14 @@ func miroir(delta: float) -> void:
 	var cx: float = (float(_j.x) + float(Donnees.pw) * 0.5) / PXU
 	var pieds_y: float = -(float(_j.y) + float(Donnees.ph)) / PXU
 	_racine.position = Vector3(cx, pieds_y, 0.6)
+	# charme organique : micro-rebond quand le sol vacille sous les pieds
+	# (bosse traversée) — la POSE reste au sol (hystérésis _w_air), seul
+	# le corps respire du terrain
+	var tbump := 0.0
+	if not bool(_j.au_sol) and _air_t < 0.12:
+		tbump = -0.035
+	_bump_y = lerpf(_bump_y, tbump, 1.0 - exp(-10.0 * delta))
+	_racine.position.y += _bump_y
 	var tilt := 0.0
 	if _j.etat == "dash":
 		tilt = _j.dash_dx * 0.14
@@ -693,6 +710,9 @@ func miroir(delta: float) -> void:
 	if bool(_j.au_sol) and absf(_j.vx) > 30.0:
 		roll = sin(_phase) * 0.035 * \
 			clampf(absf(_j.vx) / 240.0, 0.3, 1.0)
+	elif bool(_j.au_sol):
+		# appui lent : micro-débalance de poids (contrapposto vivant)
+		roll = sin(_tps * 0.9) * 0.015
 	_racine.rotation.z = roll
 	_racine.scale = Vector3(_j.squash_x, _j.squash_y, 1.0)
 
@@ -702,6 +722,12 @@ func miroir(delta: float) -> void:
 	if _mèche != null:
 		_mèche.position.x = float(_j.face) * pw * 0.1
 		_mèche.rotation.z = sin(_tps * 1.7) * 0.08
+	# motion secondaire des mèches : la masse capillaire vit (sin
+	# déphasé par mèche) — jamais un casque figé
+	for i in _mèches_list.size():
+		var rec: Array = _mèches_list[i]
+		(rec[0] as Node3D).rotation.z = float(rec[1]) + \
+			sin(_tps * 1.3 + float(i) * 1.1) * 0.05
 
 	# ---- poses : cible par état + lissage exponentiel (zéro à-coups) ----
 	_maj_poses(delta)
@@ -971,7 +997,9 @@ func _maj_poses(delta: float) -> void:
 	_tete.rotation.x = float(_ang["nod"]) - ctr
 	# cape : flottaison arrière (opposée au regard) + flare par vitesse —
 	# axe X local = basculement vers l'arrière une fois la racine en lacet
-	_cape.rotation.x = float(_ang["cape"])
+	# + impulse d'atterrissage : la cape traîne le corps puis revient
+	_cape_imp = maxf(0.0, _cape_imp - delta * 2.2)
+	_cape.rotation.x = float(_ang["cape"]) + _cape_imp * 0.25
 	# flottement secondaire : léger lacet de la cape (plus ample quand
 	# le flare est grand) → la cape vit même à l'arrêt. Lacet additionnel
 	# lissé vers -0.5×face : sous le lacet 3/4 de la racine, la largeur

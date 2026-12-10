@@ -467,3 +467,23 @@ edit. Note utilisateur : test fréquent sur le niveau 1 (éveil) — toutes
 les captures de ce lot faites sur éveil. PROCHAINES ÉTAPES : file §6
 (décors) — accord utilisateur requis ; sinon autres passes Jacques
 (ex. lisibilité du visage à l'écran, hem de cape).
+
+2026-12-10 (nuit 3, lot Jacques — cycle 3, passes d'affilée) : arbitrage
+utilisateur : **garder les plateformes organiques** (les horizontaliser
+« réglait » le bug de chute au prix du charme) → le bug reste corrigé
+côté rig (hystérésis cycle 2) et le charme organique rendu par passes
+consécutives (`joueur_3d.gd`) : PASSE A charme organique — micro-rebond
+`_bump_y` (−0.035 u lissé) quand le sol vacille < 0.12 s sous les pieds,
+cadence poussière de foulée étendue aux frames de vacillement,
+contrapposto idle (roll sin 0.015) ; PASSE B lisibilité visage — yeux
+0.055 × 0.10 à z pw*0.15 (à ~90 px l'œil 0.05 u passait sous le pixel),
+nez avancé pw*0.16 ; PASSE C ourlet de cape — dents [0.14, 0.30, 0.18,
+0.34, 0.20] + rotations variées (déchiqueté lisible) ; PASSE D appui
+lent vivant ; PASSE E follow-through cape — `_cape_imp` 0.6 à l'atterrissage
+franc, décroissance 2.2/s, ajouté à rotation.x ; PASSE G motion
+secondaire des mèches — `_mèches_list` [mesh, rot_z_base], sin déphasé
+×0.05 (la masse capillaire ne fige plus). CAPTURES : jp_v9 idle/run/land,
+zéro SCRIPT ERROR ; pose aérienne déjà validée jp_v5 (pas re-capturée —
+règle d'arrêt anti-itération sans intérêt). PROCHAINES ÉTAPES : file §6
+(décors) — accord utilisateur requis ; sinon autres passes Jacques
+(visage à l'écran, hem, regard pendant le dash).
