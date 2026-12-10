@@ -576,3 +576,10 @@ comme la réf. ; PASSE MM cuir des bottes assombri ×0.78 même teinte
 (ombrage dérivé, palette skin intacte) + toe-cap rééquilibré. Captures
 jp_v16 idle/run vs idle.png : silhouette proche (panaches, ourlet,
 mop), cape qui flare sans raser le sol en course, zéro SCRIPT ERROR.
+
+2026-12-10 (nuit 4, lot Jacques — cycle 11) : PASSE NN empiècement
+d'épaules (joug vert fin : la cape pose sur les épaules comme la réf.) ;
+PASSE OO ourlets de manche évasés au coude (cônes verts sur les
+haut-bras) ; PASSE PP boucle de ceinture (relief cuir sombre face
+avant) ; PASSE QQ inertie cape au demi-tour (lacet lissé 8→6/s : le
+tissu traîne le corps). Capture jp_v17 idle : intact, zéro SCRIPT ERROR.

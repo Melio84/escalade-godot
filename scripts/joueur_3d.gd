@@ -132,6 +132,15 @@ func construire(joueur_2d: Node2D) -> void:
 	ceint.position = Vector3(0.0, 0.98, 0.0)
 	ceint.material_override = _mat_ceinture
 	_racine.add_child(ceint)
+	# boucle de ceinture (référence idle : ceinture fermée, détail
+	# grimpeur) — petit relief cuir sombre face avant
+	var boucle := MeshInstance3D.new()
+	var blb := BoxMesh.new()
+	blb.size = Vector3(pw * 0.09, 0.075, 0.035)
+	boucle.mesh = blb
+	boucle.position = Vector3(0.0, 0.98, pw * 0.18)
+	boucle.material_override = _mat_bottes
+	_racine.add_child(boucle)
 	# grosse bobine de corde qui pend à la hanche (référence idle : le
 	# détail grimpeur le plus lisible) — disque face caméra + déroulé
 	var corde := MeshInstance3D.new()
@@ -247,6 +256,15 @@ func construire(joueur_2d: Node2D) -> void:
 		pli.rotation = Vector3(PI, 0.0, sx * 0.35)
 		pli.material_override = _mat_cape
 		_racine.add_child(pli)
+	# empiècement d'épaules (référence idle : la cape pose sur les
+	# épaules, l'écharpe par-dessus) — joug fin vert au-dessus du torse
+	var yoke := MeshInstance3D.new()
+	var ykb := BoxMesh.new()
+	ykb.size = Vector3(pw * 0.62, 0.16, pw * 0.30)
+	yoke.mesh = ykb
+	yoke.position = Vector3(0.0, 1.64, -pw * 0.06)
+	yoke.material_override = _mat_cape
+	_racine.add_child(yoke)
 
 	# --- tête + cheveux + yeux (réélancés : tête ≈ 1/6 de la hauteur,
 	# référence idle élancée — compromis lisibilité ~90 px à l'écran) ---
@@ -618,6 +636,18 @@ func _creer_bras(col: StandardMaterial3D, ox: float) -> Dictionary:
 	haut.position = Vector3(0.0, -0.17, 0.0)
 	haut.material_override = col
 	epaule.add_child(haut)
+	# ourlet de manche évasé (référence idle : manche ample finissant
+	# au coude) — petit cône de manche au bas du haut-bras
+	var manche := MeshInstance3D.new()
+	var mn := CylinderMesh.new()
+	mn.top_radius = 0.070
+	mn.bottom_radius = 0.095
+	mn.height = 0.10
+	mn.radial_segments = 8
+	manche.mesh = mn
+	manche.position = Vector3(0.0, -0.34, 0.0)
+	manche.material_override = col
+	epaule.add_child(manche)
 	var coude := Node3D.new()
 	coude.position = Vector3(0.0, -0.36, 0.0)
 	epaule.add_child(coude)
@@ -1142,7 +1172,9 @@ func _maj_poses(delta: float) -> void:
 	# lissé vers -0.5×face : sous le lacet 3/4 de la racine, la largeur
 	# de la cape était compressée à ~40 % à l'écran (panneau de bord) —
 	# ce quart de tour vers la caméra la fait lire comme une cape.
-	_cape_yaw = lerp_angle(_cape_yaw, -0.5 * face, minf(1.0, delta * 8.0))
+	# lacet lissé plus lent (6/s) : inertie du tissu au demi-tour —
+	# la cape traîne le corps au lieu de suivre raide
+	_cape_yaw = lerp_angle(_cape_yaw, -0.5 * face, minf(1.0, delta * 6.0))
 	_cape.rotation.y = _cape_yaw + sin(_tps * 2.7) * \
 		(0.04 + float(_ang["cape"]) * 0.05)
 
