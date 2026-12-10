@@ -393,3 +393,11 @@ nettes pour juger le rig (`--zoom=N` reste déframing idle) ; la démo saute
 tôt → capturer la course entre 1.4 et 2.0 s. COMMIT à venir. PROCHAINES
 ÉTAPES : créatures vivantes (réactions/bob plus ample ou collision
 sensorielle — accord), décors (lot séparé), branche premier plan (Krita).
+
+2026-12-10 (fin de nuit, arbitrage utilisateur) : l'utilisateur recule le
+décor — **objectif unique : Jacques parfait** (rendu 3D/2.5D fidèle au dessin
+idle, particules, dash) avant tout le reste. Document de passation créé :
+`docs/PROMPT-JACQUES-PARFAIT-2026-12-10.md` (missions, lectures, diagnostic
+ressemblance + particules/dash, file d'attente différée dont le scintillement
+de l'arrière-plan éveil et le rendu des plateformes, protocole captures,
+pièges, definition of done). Prochain lot = ce document, dans l'ordre.
