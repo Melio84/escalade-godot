@@ -608,3 +608,15 @@ vent du dash — 5 filaments bleus elong 4-7 (rot = vecteur trainant,
 a0 0.30) qui traînent derrière Jacques en plus des 12 étincelles.
 alpha a0 optionnel par particule dans _maj_poussiere. Captures jp_v19
 idle/dash : ghosts + streaks lisibles, zéro SCRIPT ERROR.
+
+2026-12-11 (nuit 5, lot Jacques — cycle 14) : PASSE UU clignement
+NATUREL — intervalles aléatoires 2–4.5 s + fermeture/ouverture lisse
+sin + double clignement 18 % (remplace le battement mécanique à
+période fixe) ; PASSE VV bottes détaillées — semelle sombre fine sur
+toute l'empreinte (dérivé ×0.6), 2 lacets sur l'empeigne, revers
+roulottis au haut de la botte (réf. idle : bottes lacées à semelle
+marquée) ; PASSE WW ahoge — cône fin pointu au sommet du crâne
+(réf. idle : mèche debout), animé avec les mèches ; PASSE XX
+poussière de DÉCOLLAGE — petit puff à l'envol (gated vy<-40 pour ne
+pas cracher sur le vacillement du toit organique). Capture jp_v20
+idle + crops tête/bottes : intact, zéro SCRIPT ERROR.

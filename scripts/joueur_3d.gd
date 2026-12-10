@@ -31,6 +31,9 @@ var _pm_pas := -1.0           # phase mod π de la dernière poussière de foul�
 var _t_gratte := 0.0          # cadence de la gratte au sol pendant le dash
 var _dern_signe_vx := 0.0     # signe de vx (détection de renversement)
 var _t_mote := 0.0            # cadence des motes de lumière (idle calme)
+var _t_clin := 1.4            # minuteur du clignement (naturel)
+var _t_prochain_clin := 2.8   # intervalle avant le prochain clignement
+var _clin_double := false     # double clignement occasionnel
 var _tete_y0 := 1.98          # hauteur de base de la tête (stabilisation regard)
 var _jambes: Array = []      # [{hanche: Node3D, genou: Node3D}] cuisse+tibia
 var _bras: Array = []        # [{epaule: Node3D, coude: Node3D}] haut+avant-bras
@@ -378,6 +381,21 @@ func construire(joueur_2d: Node2D) -> void:
 		ma.material_override = _mat_cheveux
 		_mèches_list.append([ma, ma.rotation.z])
 		_tete.add_child(ma)
+	# ahoge : la mèche qui pointe vers le haut au sommet du crâne
+	# (référence idle : une mèche debout sur la masse) — cône fin
+	# (top_radius 0), animé comme une mèche (motion secondaire)
+	var ahoge := MeshInstance3D.new()
+	var ahm := CylinderMesh.new()
+	ahm.top_radius = 0.0
+	ahm.bottom_radius = 0.028
+	ahm.height = 0.17
+	ahm.radial_segments = 6
+	ahoge.mesh = ahm
+	ahoge.position = Vector3(-0.02, 0.31, -0.06)
+	ahoge.rotation = Vector3(-0.45, 0.0, 0.22)
+	ahoge.material_override = _mat_cheveux
+	_mèches_list.append([ahoge, ahoge.rotation.z])
+	_tete.add_child(ahoge)
 	var nuque := MeshInstance3D.new()
 	var nqb := BoxMesh.new()
 	nqb.size = Vector3(0.10, 0.14, 0.08)
@@ -592,6 +610,42 @@ func _creer_jambe(salo: StandardMaterial3D, bottes: StandardMaterial3D,
 	toe.position = Vector3(0.0, -0.07, 0.14)
 	toe.material_override = mat_toe
 	cheville.add_child(toe)
+	# semelle : barre sombre fine sur toute l'empreinte (référence idle :
+	# bottes à semelle marquée) — ombrage DÉRIVÉ du cuir (×0.6)
+	var mat_som := bottes.duplicate() as StandardMaterial3D
+	mat_som.albedo_color = mat_som.albedo_color.darkened(0.40)
+	mat_som.roughness = 0.95
+	var som := MeshInstance3D.new()
+	var smb := BoxMesh.new()
+	smb.size = Vector3(0.215, 0.03, 0.31)
+	som.mesh = smb
+	som.position = Vector3(0.0, -0.10, 0.05)
+	som.material_override = mat_som
+	cheville.add_child(som)
+	# lacets : deux barres fines traversant l'empeigne (référence idle :
+	# bottes lacées) — ombrage dérivé, posées sur l'arête avant
+	var mat_lac := bottes.duplicate() as StandardMaterial3D
+	mat_lac.albedo_color = mat_lac.albedo_color.darkened(0.35)
+	for lz in [0.08, 0.135]:
+		var lac := MeshInstance3D.new()
+		var lb := BoxMesh.new()
+		lb.size = Vector3(0.17, 0.02, 0.04)
+		lac.mesh = lb
+		lac.position = Vector3(0.0, -0.025, lz)
+		lac.rotation = Vector3(-0.2, 0.0, 0.0)
+		lac.material_override = mat_lac
+		cheville.add_child(lac)
+	# revers : roulottis cuir au haut de la botte (référence idle : cuir
+	# replié) — ombrage léger dérivé
+	var mat_rev := bottes.duplicate() as StandardMaterial3D
+	mat_rev.albedo_color = mat_rev.albedo_color.darkened(0.12)
+	var rev := MeshInstance3D.new()
+	var rvb := BoxMesh.new()
+	rvb.size = Vector3(0.215, 0.04, 0.31)
+	rev.mesh = rvb
+	rev.position = Vector3(0.0, 0.012, 0.04)
+	rev.material_override = mat_rev
+	cheville.add_child(rev)
 	return {"hanche": hanche, "genou": genou, "cheville": cheville}
 
 func _creer_fantomes() -> void:
@@ -753,6 +807,12 @@ func miroir(delta: float) -> void:
 			_cape_imp = 0.6  # la cape suit le corps à l'impact (follow-through)
 		else:
 			_pousser(cx0 - float(_j.face) * 0.25, py0, 3, 1.0, "foulée")
+	elif not bool(_j.au_sol) and _etait_sol and float(_j.vy) < -40.0:
+		# poussière de DÉCOLLAGE : la semelle repousse le toit en bondissant
+		# (petit puff sous les pieds) — gated vy<0 (montée réelle) pour ne
+		# pas cracher sur le vacillement du toit organique
+		_pousser(cx0 - float(_j.face) * 0.15, py0, 3, 1.1, "foulée")
+		_pm_pas = -1.0
 	elif (bool(_j.au_sol) or _air_t < 0.12) and absf(_j.vx) > 60.0:
 		# puff de foulée SYNCHRONÉ à la phase de la foulée : deux puffs
 		# par cycle (poussée de chaque jambe arrière) au lieu d'une horloge
@@ -933,8 +993,19 @@ func miroir(delta: float) -> void:
 		else:
 			_racine.scale.y *= 1.0 + 0.03 * _w_air
 
-	# ---- yeux : clignement lent (identique au 2D) ----
-	var eh := 1.0 if sin(_tps * 1.1 + 2.0) > 0.982 else 0.05
+	# ---- yeux : clignement NATUREL — intervalles aléatoires (2–4.5 s),
+	# fermeture/ouverture lisse en sin (plus de battement mécanique à
+	# période fixe) + double clignement occasionnel (18 %) : le regard vit ----
+	_t_clin += delta
+	if _t_clin >= _t_prochain_clin:
+		_t_clin = 0.0
+		_t_prochain_clin = randf_range(2.0, 4.5)
+		_clin_double = randf() < 0.18
+	var eh := 1.0
+	if _t_clin < 0.16:
+		eh = 1.0 - 0.95 * sin(_t_clin / 0.16 * PI)
+	elif _clin_double and _t_clin < 0.34:
+		eh = 1.0 - 0.95 * sin((_t_clin - 0.18) / 0.16 * PI)
 	for e in _yeux:
 		(e["node"] as Node3D).scale.y = eh
 
