@@ -26,6 +26,7 @@ var _racine: Node3D           # translation + inclinaison + squash (ancrage pied
 var _corde_fin: Node3D        # déroulé de corde à la hanche (motion secondaire)
 var _torse: Node3D            # capsule corps (respiration thoracique idle)
 var _capuchon: Node3D         # capuchon replié dans le dos (suit la cape)
+var _dents_list: Array = []   # [{node, rot_z_base}] dents de l'ourlet (flutter)
 var _tete_y0 := 1.98          # hauteur de base de la tête (stabilisation regard)
 var _jambes: Array = []      # [{hanche: Node3D, genou: Node3D}] cuisse+tibia
 var _bras: Array = []        # [{epaule: Node3D, coude: Node3D}] haut+avant-bras
@@ -210,6 +211,7 @@ func construire(joueur_2d: Node2D) -> void:
 		dent.rotation = Vector3(0.0, 0.0, -0.10 + 0.06 * float(k))
 		dent.material_override = _mat_cape
 		_cape.add_child(dent)
+		_dents_list.append([dent, dent.rotation.z])
 	_racine.add_child(_cape)
 	# capuchon replié dans le dos (référence idle : capuche verte) —
 	# sphère écrasée plutôt que boîte : volume plus organique
@@ -766,7 +768,14 @@ func miroir(delta: float) -> void:
 	var air_lift := 0.0
 	if not bool(_j.au_sol) and float(_j.vy) > 0.0:
 		air_lift = _w_air * 0.16
-	_tete.rotation.y = -float(_j.face) * 0.35 + sin(_tps * 0.6) * osc_reg
+	# regard oisif : de temps en temps (fenêtre lissée 1.2 s toutes les
+	# 7 s) le regard dérive — un personnage qui attend le joueur vivant
+	var cyc := fmod(_tps, 7.0)
+	var oisif := 0.0
+	if cyc < 1.2 and bool(_j.au_sol) and absf(float(_j.vx)) <= 8.0:
+		oisif = sin(cyc / 1.2 * PI) * 0.12
+	_tete.rotation.y = -float(_j.face) * 0.35 + sin(_tps * 0.6) * osc_reg \
+		+ oisif * float(_j.face)
 	if _mèche != null:
 		_mèche.position.x = float(_j.face) * pw * 0.1
 		_mèche.rotation.z = sin(_tps * vit_mèche) * amp_mèche - air_lift
@@ -799,6 +808,14 @@ func miroir(delta: float) -> void:
 
 	# ---- écharpe : ruban monde depuis la traînée scarf[] ----
 	_maj_echarpe()
+	# flutter de l'ourlet : chaque dent de la cape vit (sin déphasé),
+	# amplitude portée par la vitesse → l'ourlet claquette en course
+	var dent_amp := 0.05 * \
+		(0.35 + clampf(absf(float(_j.vx)) / 240.0, 0.0, 1.0))
+	for i in _dents_list.size():
+		var rec2: Array = _dents_list[i]
+		(rec2[0] as Node3D).rotation.z = float(rec2[1]) + \
+			sin(_tps * 4.5 + float(i) * 1.3) * dent_amp + _cape_imp * 0.06
 
 	# ---- afterimages de dash ----
 	_maj_afterimages()
@@ -1143,7 +1160,8 @@ func _maj_echarpe() -> void:
 			# ondulation procédurale par-dessus la traînée du cerveau :
 			# le ruban flotte au lieu d'être une règle rectiligne
 			var f := float(i) / float(scarf.size() - 1)
-			var ond := sin(_tps * 4.0 + float(i) * 0.9) * 0.07 * f
+			var ond := sin(_tps * 4.0 + float(i) * 0.9) * 0.07 * f \
+				* (1.0 + clampf(absf(float(_j.vx)) / 240.0, 0.0, 1.0) * 0.8)
 			pts.append(Vector3(p.x / PXU + ond * 0.35,
 				-p.y / PXU + ond, 0.5))
 	else:

@@ -539,3 +539,14 @@ recalculées : en démo la caméra pane → le joueur court vers l'écran
 (758,808) pleine résolution, saut ~(1080,688)) : foulée lisible, pose
 aérienne intacte, zéro SCRIPT ERROR. PROCHAINES ÉTAPES : file §6
 (décors) — accord utilisateur requis ; sinon cycle 8.
+
+2026-12-10 (nuit 3, lot Jacques — cycle 8) : PASSE EE flutter de
+l'ourlet — les 5 dents de la cape (`_dents_list`) vibrent en sin déphasé,
+amplitude portée par la vitesse + tressaut d'atterrissage (`_cape_imp`)
+→ l'ourlet claquette en course ; PASSE FF regard oisif — fenêtre lissée
+(sin 1.2 s / 7 s) où le regard dérive à l'arrêt → attente vivante ;
+PASSE GG ondulation d'écharpe × vitesse (×1.8 max en course) → le ruban
+plutôt qu'une règle. PIÈGE re-confirmé : `vx` local n'existe que dans
+`_maj_poses`, pas dans `miroir` (utiliser `absf(float(_j.vx))`).
+Captures jp_v14 idle/run : intact, zéro SCRIPT ERROR. PROCHAINES
+ÉTAPES : file §6 (décors) — accord utilisateur requis.
