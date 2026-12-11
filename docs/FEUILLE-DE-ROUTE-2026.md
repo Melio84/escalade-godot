@@ -949,3 +949,50 @@ RESTE : playtest utilisateur (pose dash, densité strates) ; nouvelles
 découpes Jacques annoncées par l'utilisateur (intégrer à réception) ;
 vertical de la branche verrouillé écran alors que le 2D dérive ×0,168
 (négligeable en niveaux horizontaux, à réévaluer si niveau vertical).
+
+## 2026-12-11 (lot suivant) — Branches retirées + décors procéduraux II/III/IV
+
+DEMANDES : « la branche dorée en avant plan n'est pas esthétique » +
+« le jeu est très loin des graphismes d'un triple A, améliore les
+premiers niveaux » + « il y a des textures/arrières-plans dans les
+résultats ComfyUI pour essais ».
+
+- BRANCHE AVANT-PLAN 2.5D : SUPPRIMÉE (commit 279d81c). Validation
+  capture branche_off.png — plus aucune forme sombre dominante, scène
+  Éveil intacte. Ne pas réintégrer (refus utilisateur).
+- Audits ComfyUI output + escalade_decor : tuile_roche_2048 (déjà en
+  projet), ciel_aube v1/v2 (déjà intégrés), creature_ombre, spores
+  (fond gris, non alpha — inutilisable en l'état), test assises 5472²
+  (photoréaliste, hors DA pixel/peint). Rien de neuf directement
+  intégrable pour vent/montagne/nuage → améliorations procédurales.
+- _creer_ciel_proc (nouveau, thèmes non HD uniquement) : halo d'astre
+  (halo 64 α0,40, 25 u, verrou écran haut-droite), lueur d'horizon
+  (halo étiré ×4/×0,7 α0,22 teinte ciel[2]×astre), étoiles (90 quads
+  MultiMesh α0,20-0,90, thèmes « etoiles » ou ciel[0] lum ≤ 0,16,
+  parallaxe 0,92 comme la couche Loin). z ≤ −59,4 : derrière tout.
+- Collines : dégradé vertical par pilier (degrade_vertical 128, stops
+  serrés en haut : arête éclairée clairer 0,32 → base assombrie 0,38)
+  + variation de ton par instance (0,86-1,10) + 3e crête « CollineMid »
+  z=−14 facteur 0,66 assombrie 0,42 → profondeur loin/moyen/proche
+  lisible (les crêtes lointaines se lavaient au même ton sous la brume).
+- _det_terrain (nouveau) : détail alpha des masses rocheuses, un mesh
+  UNI (fissures verticales prof α0,10, éclats clairs lum α0,05 sous la
+  crête) + un mesh TEXTURÉ « StratesTerrain3D » (tuile
+  roche_paroi_2048, UV monde linéaire + offset hachoir/solide, teinte
+  thème melanger(clairer(corps,0,55), clairer(prof,0,45),0,5),
+  α0,14-0,26, épaisseur 0,10-0,18 u, espacement bruité 0,9-1,7 u).
+  z=+0,04 (devant roche, derrière liseré 0,12 et joueur 0,6), inset
+  0,35 u. Thème surchargeable via « sol_strates » dans niveaux.json.
+- Validation : captures tex2_vent/tex2_dents/tex2_ascension (spawn) +
+  amel_eveil (non-régression) — ciel avec astre et horizon, trois
+  strates de montagnes, masses géologiques texturées. NB : les captures
+  à --joueur=1500,630 sur vent/dents tombent HORS NIVEAU (téléport dans
+  le vide/géométrie) → artefacts de bandes ; utiliser les spawns par
+  défaut ou les positions sûres Éveil.
+- Commits : 279d81c (retrait branche), 1ee08b1 (ciel+collines+détail),
+  74ba659 (strates texturées).
+
+RESTE : playtest utilisateur ; découpes Jacques « en cours de refaire »
+(par l'utilisateur) à intégrer à réception ; modèle 3D Jacques = option
+non implémentée ; assets ComfyUI dédiés vent/montagne/nuage si
+l'utilisateur en génère (même pipeline que les fonds aube).
