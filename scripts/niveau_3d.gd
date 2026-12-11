@@ -1381,7 +1381,8 @@ func _creer_creatures(theme: Dictionary) -> void:
 		_vivant.append({"node": s3, "base_y": yy,
 			"ph": Utl.hachoir(g * 11.3) * TAU,
 			"sp": 0.9 + Utl.hachoir(g * 13.7) * 0.8,
-			"amp": 0.06 + Utl.hachoir(g * 17.1) * 0.08})
+			"amp": 0.06 + Utl.hachoir(g * 17.1) * 0.08,
+			"sx": s3.scale.x})
 		k += 1
 
 func _creer_spores_ambiantes() -> void:
@@ -1420,12 +1421,32 @@ func _creer_rim_joueur() -> void:
 	_monde.add_child(_lum_rim)
 
 func _maj_monde_vivant(_delta: float) -> void:
+	# §6.3 : les créatures ne sont plus des décors immobiles — elles
+	# perçoivent Jacques : orientation vers lui, alerte (bob plus vif),
+	# recroqueviment en approchant. Phase ACCUMULÉE (pas de saut de
+	# phase quand la fréquence d'alerte varie image après image).
+	var px_j := -9999.0
+	if _cerveau.joueur != null:
+		px_j = (float(_cerveau.joueur.x) \
+			+ float(Donnees.pw) * 0.5) / PXU
 	for v in _vivant:
 		var n: Node3D = v["node"]
+		var cxn := float(n.position.x)
+		var alerte := clampf(1.0 - absf(px_j - cxn) / 9.0, 0.0, 1.0)
+		# s'oriente vers le joueur (flip lissé ; l'amplitude ne traverse
+		# jamais zéro complètement — le quad ne disparaît pas)
+		var vers := 1.0 if px_j > cxn else -1.0
+		var sx := lerpf(float(v["sx"]), vers, minf(1.0, _delta * 5.0))
+		if absf(sx) < 0.12:
+			sx = vers * 0.12
+		v["sx"] = sx
+		n.scale.x = sx
+		v["ph"] = float(v["ph"]) + float(v["sp"]) \
+			* (1.0 + alerte * 1.2) * _delta
 		n.position.y = float(v["base_y"]) + \
-			sin(tps * float(v["sp"]) + float(v["ph"])) * float(v["amp"])
-		n.rotation.z = sin(tps * float(v["sp"]) * 0.7 \
-			+ float(v["ph"])) * 0.05
+			sin(float(v["ph"])) * float(v["amp"]) \
+			* (1.0 + alerte * 0.8) - alerte * 0.22
+		n.rotation.z = sin(float(v["ph"]) * 0.7) * 0.05
 	if _mm_spores != null:
 		for i in _spore_params.size():
 			var s: Dictionary = _spore_params[i]

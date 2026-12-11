@@ -670,3 +670,15 @@ la tache était invisible ; sans normales ni tangentes l'albedo porte
 le relief). Capture s6_sol_avant2 : piliers uniformes, mouture lisible.
 Zéro SCRIPT ERROR. Reste identifié (lot suivant) : fine couture
 pointillée verticale entre colonnes organiques adjacentes.
+
+2026-12-11 (§6.3 accord utilisateur — créatures réactives) : les
+créatures ombreuses ne sont plus des décors immobiles — elles
+perçoivent Jacques : (1) orientation vers lui (flip scale.x lissé
+5/s, amplitude jamais ≤0.12 → le quad ne disparaît pas) ; (2) alerte
+par distance (<9 u monde) : bob ×(1+alerte×0.8), fréquence ×(1+
+alerte×1.2) ; (3) recroqueviment en approchant (y −alerte×0.22).
+Phase ACCUMULÉE (v["ph"] += sp×(1+alerte×1.2)×delta) — pas de saut
+de phase quand la fréquence varie. Capture s6_creat : scène saine,
+zéro SCRIPT ERROR. Reste §6 : 6.2 fine couture entre colonnes
+(adjacentes), 6.4 branche_2k (arbitrage user), 6.5 généralisation
+autres thèmes (accord user).
