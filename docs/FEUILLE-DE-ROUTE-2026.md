@@ -996,3 +996,45 @@ RESTE : playtest utilisateur ; découpes Jacques « en cours de refaire »
 (par l'utilisateur) à intégrer à réception ; modèle 3D Jacques = option
 non implémentée ; assets ComfyUI dédiés vent/montagne/nuage si
 l'utilisateur en génère (même pipeline que les fonds aube).
+
+## 2026-12-11 (bis) — Lot décors II/III/IV : parallaxe 2.5D thème-driven (commit 9b3f5e7)
+
+Fin du « cubes/lignes » procéduraux sur les thèmes II (vent), III
+(montagne), IV (nuage) signalés par l'utilisateur (« fonds cassés »).
+
+- `niveau_3d.gd` `_creer_parallaxe` : le bloc HD n'est plus codé en dur
+  aube. Le thème pilote tout via `images` :
+  - ciel : cadrage « tableau » (formules aube validées, clé JSON
+    `images.cadrage`) ou cover générique centré écran (défaut) ;
+  - reliefs : boucle `images.loin/milieu/milieu2` (clés jusqu'ici
+    mortes — ni fond.gd ni niveau_3d.gd ne les lisaient) → helper
+    `_ajoute_couche_silhouette` : quads alpha hauteur 0.58/0.72/0.90
+    d'écran (comme `_ajouter_relief` du Fond 2D), bas ancré 2 u sous
+    l'écran, parallaxe 0.12/0.26/0.46, N copies horizontales couvrant
+    la dérive (cx_min→cx_max), shader SHADER_RELIEF_3D (base 0.70 →
+    sommet 1.10).
+- Fix shader : UV clampé à 1 texel du bord — le wrap d'échantillonnage
+  tirait la ligne opposée de la texture → fil d'1 px sombre sur les
+  bords haut des couches (mesuré à 31.7 % d'écran = bord haut « milieu »
+  sur vent/ascension, disparu après fix).
+- Assets ComfyUI (Qwen, workflow utilisateur, seeds 42011-42033) :
+  cieux 1536×864 (vent bleu jour, montagne nuit étoilée + lune, nuage
+  au-dessus des nuages) + 6 reliefs 1024² silhouettes, détourés
+  flood-fill (assets_pipeline.detourer), installés dans
+  `assets/fonds/{vent,montagne,nuage}/`. Aucune génération bruitée ni
+  doublon (contrôle visuel des 9 images avant intégration).
+- `niveaux.json` : `images.cadrage="tableau"` pour aube ; blocs images
+  vent/montagne/nuage (ciel+loin+milieu).
+- Validation : captures cap8 eveil/vent/dents/ascension — plus de
+  collines BoxMesh procédurales sur II-III-IV, reliefs peints en
+  parallaxe, aube non régressée (silhouettes v3 au lieu de la peinture
+  2400×540, cadrage ciel inchangé).
+
+RESTE (dans l'ordre suggéré) :
+- nuage : la couche « milieu » est un unique gros nuage → répétition
+  visible à la tuile (proposition : variante miroir ou 2e nuage large) ;
+- plateformes du thème nuage : dalles blanches « papier réglé » (tuile
+  assises claire) → à replonger (nuages peints ?) — « textures pas
+  correctement sur les plateformes » signalé par l'utilisateur ;
+- lot éclairage/atmo (rim light Jacques, AO, bloom) puis Jacques ;
+- playtest utilisateur des niveaux I-IV en 2.5D.
