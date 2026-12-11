@@ -32,6 +32,7 @@ var capture_chemin := ""
 var capture_attente := 3.5
 var joueur_debug := ""      # --joueur=x,y : cadrer une capture ailleurs dans le niveau
 var demo := false           # --demo : course auto + sauts au bord (test jouabilité)
+var capture_dash := false   # --capture-dash : capture la frame où le dash est actif
 var pause_debug := false    # --pause : ouvrir le menu pause (capture de l'UI)
 var veille_plans := false   # --veille-plans : éveiller tous les plans de haricot (captures)
 var niveau_debug := ""      # --niveau=id : charger un niveau précis (captures DA par zone)
@@ -58,6 +59,8 @@ func _ready() -> void:
 			joueur_debug = a.substr("--joueur=".length())
 		elif a == "--demo":
 			demo = true
+		elif a == "--capture-dash":
+			capture_dash = true
 		elif a == "--veille-plans":
 			veille_plans = true
 		elif a.begins_with("--niveau="):
@@ -514,7 +517,15 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if capture_chemin != "":
 		t_capture += delta
-		if t_capture >= capture_attente:
+		# --capture-dash : attendre que le joueur soit VRAIMENT en dash
+		# (pose figée au milieu du dash) puis capturer la frame.
+		if capture_dash and _niveau != null and _niveau.joueur != null \
+				and _niveau.etat == "jeu" \
+				and String(_niveau.joueur.etat) == "dash" \
+				and float(_niveau.joueur.dash_t) > 0.10:
+			_capturer(capture_chemin)
+			get_tree().quit()
+		elif t_capture >= capture_attente:
 			_capturer(capture_chemin)
 			get_tree().quit()
 

@@ -143,14 +143,18 @@ func _piece_tissu(parent: Node3D, chemin: String, hauteur_u: float,
 	return mat
 
 func _construire_pieces() -> void:
-	# Jambes (pivot hanche, sprite pend en dessous) — jambe_b arrière
-	# assombrie pour la profondeur, jambe_a avant.
-	# Légères cassures idle : jambe arrière en retrait (−x), avant en
-	# avant — évite le chevauchement des bottes au repos.
+	# Jambes — REANCORAGE : l'articulation de hanche n'est PAS au centre
+	# de la bounding box (mesures alpha : haut de cuisse à 29 % de la
+	# largeur pour jambe_a, 18 % pour jambe_b, bout du pied à ~100 %).
+	# Sans correction, la jambe pivotait autour du centre de la boîte :
+	# haut du pantalon décalé de la ceinture et pied qui balaie à
+	# l'envers. Offsets x = distance hanche→centre, en espace face
+	# à droite : +(0,5−0,29)·0,575 ≈ +0,12 et +(0,5−0,18)·0,852 ≈ +0,27.
+	# jambe_b arrière assombrie, jambe_a avant. Cassures idle ±0,05 x.
 	_jambe_ar = _os(_hanche, Vector3(-0.05, 0.0, -0.07), "JambeAr")
-	_piece(_jambe_ar, "jambe_b.png", H_JAMBE, Vector3(0.0, -H_JAMBE * 0.5, 0.0), 0.80)
+	_piece(_jambe_ar, "jambe_b.png", H_JAMBE, Vector3(0.27, -H_JAMBE * 0.5, 0.0), 0.88)
 	_jambe_av = _os(_hanche, Vector3(0.05, 0.0, 0.04), "JambeAv")
-	_piece(_jambe_av, "jambe_a.png", H_JAMBE, Vector3(0.0, -H_JAMBE * 0.5, 0.0), 1.0)
+	_piece(_jambe_av, "jambe_a.png", H_JAMBE, Vector3(0.12, -H_JAMBE * 0.5, 0.0), 1.0)
 	# Cape derrière tout (z négatif), ourlet traîne sous les genoux —
 	# shader tissu : ripple croissant vers l'ourlet.
 	_cape_p = _os(_torse_p, Vector3(-0.11, 0.66, -0.12), "CapeP")
@@ -538,7 +542,10 @@ func miroir(delta: float) -> void:
 	# ---- poids de poses lissés ----
 	_w_run = lerpf(_w_run, 1.0 if en_course else 0.0, 1.0 - exp(-10.0 * delta))
 	_w_air = lerpf(_w_air, 1.0 if _air_t > 0.08 else 0.0, 1.0 - exp(-12.0 * delta))
-	_w_dash = lerpf(_w_dash, 1.0 if dash else 0.0, 1.0 - exp(-20.0 * delta))
+	# Dash : montage TRÈS rapide (40/s) — la durée du dash (~0,2 s) est
+	# plus courte que le lissage normal, la pose n'atteignait que ~60 %
+	# de sa cible pendant le dash (lecture « course figée »).
+	_w_dash = lerpf(_w_dash, 1.0 if dash else 0.0, 1.0 - exp(-40.0 * delta))
 
 	# Phase de course synchronisée à la distance parcourue.
 	if en_course:
@@ -547,9 +554,12 @@ func miroir(delta: float) -> void:
 		_phase = lerpf(_phase, roundf(_phase / PI) * PI, 1.0 - exp(-6.0 * delta))
 
 	var cible := _poses(tps, vy)
+	# Lissage rapide pendant le dash (pose qui doit « claquer » en
+	# <0,1 s), normal sinon pour la fluidité course/idle.
+	var k_liss: float = 30.0 if _w_dash > 0.35 else 14.0
 	for cle in cible:
 		var v: float = cible[cle]
-		_ang[cle] = lerpf(float(_ang.get(cle, v)), v, 1.0 - exp(-14.0 * delta))
+		_ang[cle] = lerpf(float(_ang.get(cle, v)), v, 1.0 - exp(-k_liss * delta))
 
 	_appliquer()
 	_maj_poussiere(delta)
@@ -580,8 +590,11 @@ func _poses(tps: float, vy: float) -> Dictionary:
 		a["torse"] = lerpf(a["torse"], -0.14, wr)
 		a["root"] = lerpf(a["root"], -0.06, wr)
 		a["hanche_y"] = lerpf(a["hanche_y"], absf(s) * 0.03, wr)
-		a["jambe_av"] = lerpf(a["jambe_av"], s * 0.65, wr)
-		a["jambe_ar"] = lerpf(a["jambe_ar"], -s * 0.65, wr)
+		# Amplitudes légèrement réduites : les bottes (bout à ~0,7 u de
+		# la hanche) balaient large — 0,65 plantait le bout du pied
+		# arrière dans le sol.
+		a["jambe_av"] = lerpf(a["jambe_av"], s * 0.55, wr)
+		a["jambe_ar"] = lerpf(a["jambe_ar"], -s * 0.55, wr)
 		a["bras_av"] = lerpf(a["bras_av"], -s * 0.45, wr)
 		a["bras_ar"] = lerpf(a["bras_ar"], s * 0.45, wr)
 		a["cape"] = lerpf(a["cape"], -0.30 + 0.06 * sin(_phase * 2.0), wr)
@@ -591,8 +604,8 @@ func _poses(tps: float, vy: float) -> Dictionary:
 	# --- air : montante jambes repliées, chute évasée bras levés ---
 	if wa > 0.0:
 		if vy < 0.0:   # y cerveau : négatif = montée
-			a["jambe_av"] = lerpf(a["jambe_av"], 0.75, wa)
-			a["jambe_ar"] = lerpf(a["jambe_ar"], -0.45, wa)
+			a["jambe_av"] = lerpf(a["jambe_av"], 0.60, wa)
+			a["jambe_ar"] = lerpf(a["jambe_ar"], -0.55, wa)
 			a["bras_av"] = lerpf(a["bras_av"], -0.35, wa)
 			a["bras_ar"] = lerpf(a["bras_ar"], -0.50, wa)
 			a["cape"] = lerpf(a["cape"], -0.60, wa)
@@ -606,14 +619,26 @@ func _poses(tps: float, vy: float) -> Dictionary:
 			a["echarpe"] = lerpf(a["echarpe"], -0.85, wa)
 		a["torse"] = lerpf(a["torse"], -0.05, wa)
 
-	# --- dash : horizontal, tout plaqué en arrière ---
+	# --- dash : jeté de sprinter, PIVOT HANCHE corrigé ---
+	# jambe arrière tendue EN ARRrière (poussée), jambe avant tendue
+	# en avant (frappée) — ciseaux serrés et bas, pas la ciseaux de
+	# course. Inclinaison pilotée par le vecteur réel du dash (le
+	# dash vertical/diagonal existait côté cerveau).
 	if wd > 0.0:
-		a["root"] = lerpf(a["root"], -0.45, wd)
-		a["jambe_av"] = lerpf(a["jambe_av"], 0.45, wd)
-		a["jambe_ar"] = lerpf(a["jambe_ar"], -0.35, wd)
-		a["bras_av"] = lerpf(a["bras_av"], -0.50, wd)
-		a["bras_ar"] = lerpf(a["bras_ar"], -0.70, wd)
-		a["cape"] = lerpf(a["cape"], -0.60, wd)
+		var dd: float = float(_j.dash_dx) * float(_j.face)  # +x local
+		var dy: float = float(_j.dash_dy)                   # −y = haut
+		var incline: float = -0.42 + dy * 0.28 - clampf(absf(dd) / 600.0, 0.0, 1.0) * 0.10
+		a["root"] = lerpf(a["root"], incline, wd)
+		a["hanche_y"] = lerpf(a["hanche_y"], -0.04, wd)     # centre de gravité bas
+		# grand ciseaux figé en l'air : avant tendu devant (frappée du
+		# talon), arrière tendu derrière (poussée) — lecture « dash »
+		# immédiate, pas la jambe de course.
+		a["jambe_av"] = lerpf(a["jambe_av"], 0.62, wd)
+		a["jambe_ar"] = lerpf(a["jambe_ar"], -0.85, wd)
+		a["torse"] = lerpf(a["torse"], -0.12, wd)
+		a["bras_av"] = lerpf(a["bras_av"], -0.55, wd)
+		a["bras_ar"] = lerpf(a["bras_ar"], -0.80, wd)
+		a["cape"] = lerpf(a["cape"], -0.65, wd)
 		a["echarpe"] = lerpf(a["echarpe"], -1.35, wd)
 
 	# --- atterrissage : accroupi amorti ---

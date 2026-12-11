@@ -813,3 +813,39 @@ Validation : captures rigA — idle (ombre visible, écharpe ondulée),
 demo t=3,6 (3 afterimages + étincelles bleues), t=4,4 (poussière
 d'atterrissage). Zéro SCRIPT ERROR. Mode 2D inchangé.
 RESTE : playtest utilisateur ; affûtage amplitudes si trop discret.
+
+### 2026-12-11 — Jambes Jacques : reancrage hanche, cuisses lisibles, vrai dash
+
+LOT : corrections apres playtest utilisateur (« les jambes ne sont pas
+bien faites », « on dirait qu'il n'y a que les mollets pas les cuisses »,
+« la position pendant le dash n'est pas bonne ») :
+- REANCRAGE HANCHE (_construire_pieces) : mesures alpha — l'articulation
+  de hanche n'est pas au centre de la bounding box (haut de cuisse a 29 %
+  de la largeur pour jambe_a, 18 % pour jambe_b, bout du pied a ~100 %).
+  Les jambes pivotaienr autour du centre de la boite : haut du pantalon
+  decale de la ceinture, bottes qui balaient a l'envers. Offsets sprite
+  +0,12 / +0,27 u pour amener la hanche dessinée sur le pivot.
+- CUISSES LISIBLES : le pantalon etait quasi noir (47,47,46) et se
+  fondait dans le fond — seule la botte se voyait. Lift lumineux
+  gradient x1,55 sur les 72 % hauts des deux pieces (plis conserves,
+  teinte terre cuite chaude), fondu avant les bottes. Teinte jambe
+  arriere 0,80 → 0,88 (plus de masse noire).
+- VRAI DASH : grand ciseaux fige en l'air (avant +0,62 frappee du
+  talon, arriere −0,85 poussee), inclinaison −0,42 pilotée par le
+  vecteur reel du dash (dash_dy), torse −0,12, centre de gravite bas.
+  Amplitude course 0,65 → 0,55 (le bout de la botte arriere plantait
+  dans le sol apres reancrage) ; montante 0,75/−0,45 → 0,60/−0,55.
+- MONTAGE DASH : la duree du dash (~0,2 s) etait plus courte que le
+  lissage (poids 20/s + angles 14/s) → la pose n'atteignait que ~60 %
+  de sa cible (« course figee »). Poids 40/s + lissage angles 30/s
+  pendant le dash uniquement.
+- OUTIL : --capture-dash (main.gd) attend la frame ou le joueur est
+  vraiment en dash (dash_t > 0,10) — fin des captures de saut a la
+  place du dash.
+Validation : captures v2_idle (cuisses lisibles, pantalon raccorde a la
+ceinture), v3_dash via --capture-dash (ciseaux + inclinaison + cape/
+echarpe au vent), v3_run (ciseaux, pied arriere hors sol). Zero SCRIPT
+ERROR. Mode 2D inchange.
+RESTE : playtest utilisateur. Si « pas de cuisses » persiste : limite
+de l'art source (planche 3 sans cuisse detachee — le manteau couvre la
+hanche). Arbitrage possible : nouvel art de jambes ou modele 3D propre.
