@@ -1038,3 +1038,34 @@ RESTE (dans l'ordre suggéré) :
   correctement sur les plateformes » signalé par l'utilisateur ;
 - lot éclairage/atmo (rim light Jacques, AO, bloom) puis Jacques ;
 - playtest utilisateur des niveaux I-IV en 2.5D.
+
+## 2026-12-11 (ter) — Lisibilité niveau III : fix « tours noires »
+
+RETOUR UTILISATEUR : « le niveau 3 est bizarre, les plateformes sont peu
+lisibles » — captures : enormes tours noires occupant toute la hauteur.
+
+DIAGNOSTIC (dumps AABB runtime + captures avec masquage par node) :
+les tours n'etaient ni le relief `milieu`, ni `corps`, ni la falaise —
+ce sont les MAILLAGES ROCHES des plateformes (`_maillage_roche`). Le
+niveau dents est vertical, plusieurs solides se chevauchent en x sous la
+dalle de spawn ; le profil global 1D `_y_profil` ne porte qu'une hauteur
+par x et renvoyait la crete du premier solide contenant x (la dalle,
+y≈-140u) → chaque plateforme etait maillée du sommet de la dalle
+jusqu'à son propre bas. Bug secondaire : `_creer_lisere` depended du
+même profil global → liserés des plateformes masquées absents.
+
+FIX (`scripts/niveau_3d.gd`) :
+- `_y_profil_solide(x, yt)` : ne retient le profil global que si
+  `abs(yp - yt) <= 2.5`, sinon l'arete du solide lui-même ; utilisé aux
+  3 endroits de `_maillage_roche`.
+- `_creer_lisere(racine, mat, runs)` réécrite par solide (au lieu du
+  profil global) ; piège : `rr["y"]` stocke des px vers le BAS →
+  `ya = -float(rr["y"])` (sans le signe moins, tous les liserés
+  disparaissent).
+- `niveaux.json` : thème montagne — `images.milieu` retiré du bloc
+  images (quasi noir, gros mur → lisibilité), `corps` restauré
+  `#141a33`, `prof` `#04060f`.
+
+Validation : cap18/19 eveil/vent/dents — tours disparues sur dents,
+plateformes flottantes lisibles avec liseré bleu, liseré doré eveil
+rétabli, vent inchangé vs cap8 (non régression), zéro erreur script.

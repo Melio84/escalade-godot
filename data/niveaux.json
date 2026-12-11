@@ -2903,8 +2903,7 @@
       "style": "roche",
       "images": {
         "ciel": "res://assets/fonds/montagne/montagne_ciel.png",
-        "loin": "res://assets/fonds/montagne/montagne_relief_loin.png",
-        "milieu": "res://assets/fonds/montagne/montagne_relief_milieu.png"
+        "loin": "res://assets/fonds/montagne/montagne_relief_loin.png"
       }
     },
     "aube": {

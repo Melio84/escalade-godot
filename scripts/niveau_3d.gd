@@ -1279,7 +1279,7 @@ func _creer_terrains(theme: Dictionary) -> void:
 			trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			racine.add_child(trim)
 	# ligne d'arête peinte : remplace les marches par Rect2 du 2D
-	_creer_lisere(racine, mat_bord)
+	_creer_lisere(racine, mat_bord, liserets)
 	_creer_props(racine, mat_org, mat_corps, liserets)
 	# détail de surface des masses : strates, fissures, éclats — le
 	# « plat » des gros blocs venait de leur couleur uniforme ; le détail
@@ -1520,33 +1520,57 @@ func _y_profil(x: float, fallback: float) -> float:
 	return lerpf(float(_prof_h[i]), float(_prof_h[i + 1]), f - float(i))
 
 
-func _creer_lisere(racine: Node3D, mat: StandardMaterial3D) -> void:
-	# Ruban d'arête suivant le profil lissé : face avant + lèvre
-	# supérieure, un seul mesh pour tout le niveau.
+func _y_profil_solide(x: float, yt: float) -> float:
+	# FIX niveau III (dents) : le profil global _prof_h ne porte QU'UNE
+	# hauteur par x, or en niveau vertical plusieurs solides se
+	# chevauchent en x (les plateformes sont posées sous la dalle de
+	# spawn). Le profil renvoyait la crête d'un AUTRE solide → le
+	# maillage roche s'étirait du sommet de la dalle jusqu'en bas de la
+	# plateforme (« tours » sombres pleines hauteur, plateformes
+	# illisibles). On ne retient le profil que s'il reste proche de
+	# l'arête du solide courant (lissage des coins ≤ 2,5 u), sinon
+	# l'arête du solide lui-même.
+	var yp := _y_profil(x, yt)
+	if absf(yp - yt) > 2.5:
+		return yt
+	return yp
+
+
+func _creer_lisere(racine: Node3D, mat: StandardMaterial3D,
+		runs: Array) -> void:
+	# Ruban d'arête PAR SOLIDE (et non via le profil 1D global) : face
+	# avant + lèvre supérieure, un seul mesh pour tout le niveau. En
+	# niveau vertical les solides se chevauchent en x ; un profil 1D ne
+	# portant qu'une crête par x faisait disparaître le liseré des
+	# plateformes masquées en x par un autre solide (dalle de spawn).
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in _prof_h.size() - 1:
-		if not (bool(_prof_ok[i]) and bool(_prof_ok[i + 1])):
-			continue
-		var xa := _prof_x0 + float(i) * _prof_pas
-		var xb := xa + _prof_pas
-		var ya: float = _prof_h[i]
-		var yb: float = _prof_h[i + 1]
-		# face avant (+Z) : winding inversé — gl_compat dérive la normale
-		# du winding et [TL, BL, BR] donnait une normale -Z (face culled)
-		st.add_vertex(Vector3(xa, ya, 0.12))
-		st.add_vertex(Vector3(xb, yb - 0.42, 0.12))
-		st.add_vertex(Vector3(xa, ya - 0.42, 0.12))
-		st.add_vertex(Vector3(xa, ya, 0.12))
-		st.add_vertex(Vector3(xb, yb, 0.12))
-		st.add_vertex(Vector3(xb, yb - 0.42, 0.12))
-		# lèvre supérieure horizontale (+Y)
-		st.add_vertex(Vector3(xa, ya, 0.12))
-		st.add_vertex(Vector3(xb, yb, -0.33))
-		st.add_vertex(Vector3(xb, yb, 0.12))
-		st.add_vertex(Vector3(xa, ya, 0.12))
-		st.add_vertex(Vector3(xa, ya, -0.33))
-		st.add_vertex(Vector3(xb, yb, -0.33))
+	for rr in runs:
+		var x0 := float(rr["x0"])
+		var x1 := float(rr["x1"])
+		# y du run stocké en px vers le BAS (comme _creer_profil : hs = -h)
+		# → on inverse pour le repère monde (y croît vers le haut).
+		var ya := -float(rr["y"])
+		var n := maxi(1, int((x1 - x0) / _prof_pas))
+		for i in n:
+			var xa := lerpf(x0, x1, float(i) / float(n))
+			var xb := lerpf(x0, x1, float(i + 1) / float(n))
+			var yb := ya
+			# face avant (+Z) : winding inversé — gl_compat dérive la
+			# normale du winding et [TL, BL, BR] donnait une normale -Z
+			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.add_vertex(Vector3(xb, yb - 0.42, 0.12))
+			st.add_vertex(Vector3(xa, ya - 0.42, 0.12))
+			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.add_vertex(Vector3(xb, yb, 0.12))
+			st.add_vertex(Vector3(xb, yb - 0.42, 0.12))
+			# lèvre supérieure horizontale (+Y)
+			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.add_vertex(Vector3(xb, yb, -0.33))
+			st.add_vertex(Vector3(xb, yb, 0.12))
+			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.add_vertex(Vector3(xa, ya, -0.33))
+			st.add_vertex(Vector3(xb, yb, -0.33))
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = mat
@@ -1837,8 +1861,8 @@ func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
 	var yb := -r.end.y / PXU
 	var lh := yt - yb
 	var pas := 0.5
-	var yt0 := _y_profil(x0, yt)
-	var yt1 := _y_profil(x1, yt)
+	var yt0 := _y_profil_solide(x0, yt)
+	var yt1 := _y_profil_solide(x1, yt)
 	var pts: Array = []
 	_bord(pts, Vector2(x0, yb), Vector2(x1, yb), pas)
 	_bord(pts, Vector2(x1, yb), Vector2(x1, yt1), pas)
@@ -1847,7 +1871,7 @@ func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
 	var ntop := maxi(2, int((x1 - x0) / pas))
 	for i in ntop:
 		var x := lerpf(x1, x0, float(i) / float(ntop))
-		var pp := Vector2(x, _y_profil(x, yt))
+		var pp := Vector2(x, _y_profil_solide(x, yt))
 		# jitter vertical uniquement : le jitter horizontal inversait
 		# l'ordre des points d'arête → slivers noirs dans l'éventail
 		pts.append(pp + Vector2(0.0, _dep_roche(pp).y))
