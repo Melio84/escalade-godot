@@ -144,17 +144,16 @@ func _piece_tissu(parent: Node3D, chemin: String, hauteur_u: float,
 
 func _construire_pieces() -> void:
 	# Jambes — REANCORAGE : l'articulation de hanche n'est PAS au centre
-	# de la bounding box (mesures alpha : haut de cuisse à 29 % de la
-	# largeur pour jambe_a, 18 % pour jambe_b, bout du pied à ~100 %).
-	# Sans correction, la jambe pivotait autour du centre de la boîte :
-	# haut du pantalon décalé de la ceinture et pied qui balaie à
-	# l'envers. Offsets x = distance hanche→centre, en espace face
-	# à droite : +(0,5−0,29)·0,575 ≈ +0,12 et +(0,5−0,18)·0,852 ≈ +0,27.
+	# de la bounding box. Jambes ENTIÈRES (cuisse+pantalon+botte, planche
+	# de découpe déc. 2026) : mesures alpha du haut de cuisse à 29,5 %
+	# de la largeur pour jambe_a (pliée, 234×626) et 41,5 % pour
+	# jambe_b (tendue, 182×528). Offsets x = (0,5−hanche)·largeur monde :
+	# +(0,5−0,295)·0,344 ≈ +0,07 et +(0,5−0,415)·0,317 ≈ +0,03.
 	# jambe_b arrière assombrie, jambe_a avant. Cassures idle ±0,05 x.
 	_jambe_ar = _os(_hanche, Vector3(-0.05, 0.0, -0.07), "JambeAr")
-	_piece(_jambe_ar, "jambe_b.png", H_JAMBE, Vector3(0.27, -H_JAMBE * 0.5, 0.0), 0.88)
+	_piece(_jambe_ar, "jambe_b.png", H_JAMBE, Vector3(0.03, -H_JAMBE * 0.5, 0.0), 0.88)
 	_jambe_av = _os(_hanche, Vector3(0.05, 0.0, 0.04), "JambeAv")
-	_piece(_jambe_av, "jambe_a.png", H_JAMBE, Vector3(0.12, -H_JAMBE * 0.5, 0.0), 1.0)
+	_piece(_jambe_av, "jambe_a.png", H_JAMBE, Vector3(0.07, -H_JAMBE * 0.5, 0.0), 1.0)
 	# Cape derrière tout (z négatif), ourlet traîne sous les genoux —
 	# shader tissu : ripple croissant vers l'ourlet.
 	_cape_p = _os(_torse_p, Vector3(-0.11, 0.66, -0.12), "CapeP")

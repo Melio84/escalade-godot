@@ -849,3 +849,53 @@ ERROR. Mode 2D inchange.
 RESTE : playtest utilisateur. Si « pas de cuisses » persiste : limite
 de l'art source (planche 3 sans cuisse detachee — le manteau couvre la
 hanche). Arbitrage possible : nouvel art de jambes ou modele 3D propre.
+
+### 2026-12-11 — Fonds Éveil 2.5D réparés + jambes entières de Jacques
+
+LOT 1 — FONDS 2.5D (niveau_3d.gd) :
+- MUR DE FALAISE 3D (_creer_falaise_3d) : miroir fidèle du mur 2D de
+  falaise.gd — crête facettée à 190 px au-dessus du sommet des grappes
+  (_top_y_mur : sem+19u, sinusoïde ±2u, facettes ±1,7u tous 4,3u),
+  couleurs exactes (mur_col = corps⊕ciel1 0,24, ombrage vertical
+  prof α 0,06→0,52 en t², variation de ton ±0,12 par grappe), liseré
+  chaud fin sous la crête, crevasses sombres dans les vides. z=−6,
+  parallaxe 0,90 via _mur_n, vertex colors sans texture (zéro aliasing).
+  BUG corrigé en cours de lot : repère monde y = −px/10 — le mur avait
+  d'abord été construit en y positif (~140u au-dessus de l'écran, donc
+  invisible) ; la peinture saumon d'arrière-plan restait exposée (~65 %
+  de l'écran = « fonds cassés »).
+- GRADATION + VIGNETTE 2.5D (_creer_uperpositions) : les voiles de
+  cohérence du fond 2D (gradation_couleur theme, layer 4 ; SHADER_
+  VIGNETTE, layer 6) n'étaient jamais recréés en 2.5D (decor_2d=false)
+  → rendu cru/lavé face à la référence 2D. Recréés en CanvasLayers sous
+  les overlays du cerveau (layer 8).
+- Lot précédent non commité inclus : shader SHADER_RELIEF_3D (lum
+  0,70→1,10 crête→base, UV.y quad 3D inversé vs 2D), nuages procéduraux
+  coupés en mode HD, rayons z=−6,8 (plus d'entremêlage au tri de
+  profondeur), _vn1d(x, g:int).
+Validation : captures x1/x2/x3 (positions 600,738 / 1150,678 /
+1900,608) comparées aux références 2D f2dA/B/C — même fenêtre saumon,
+ciel et mur dans les mêmes teintes (écarts RGB < ~20/255 sur ciel/
+terrain), vignette et gradation présentes, zéro bord de quad visible.
+RESTE : strates/textures sur la paroi (à plat pour l'instant), strate
+« feuillages avant » (joueur passe derrière) absente en 2.5D, paliers
+verticaux entre grappes plus durs qu'en 2D (pas de rochers de liaison).
+
+LOT 2 — JAMBES ENTIÈRES (planche découpe1.png) :
+- EXTRACTION : les 2 jambes complètes (cuisse+pantalon+bottes) détachées
+  de la planche — flood-fill du blanc depuis les bords, élimination des
+  grives de cape vert olive, recadrage alpha. jambe_a = jambe pliée
+  (234×626), jambe_b = jambe tendue (182×528). Les anciennes pièces
+  (mollets seuls, 168×269 / 250×270) remplacées — git les préserve.
+- RIG (joueur_cutout_3d.gd) : hauteurs inchangées (H_JAMBE 0,92 u — la
+  piece est mise à l'échelle), offsets de hanche remesurés sur les
+  nouvelles alpha (+0,07 / +0,03 au lieu de +0,12 / +0,27 : jambes
+  entières = hanche plus proche du centre de la boîte). Poses
+  inchangées (course 0,55, montante 0,60/−0,55, dash 0,62/−0,85).
+Validation : captures j_idle (jambes entières posées au sol, pantalon
+raccordé à la ceinture) et j_dash2 (--demo --capture-dash : ciseaux
+avec jambes complètes, afterimages). Zero SCRIPT ERROR. Mode 2D
+inchangé.
+RESTE : playtest utilisateur ; affûtage dash si les ciseaux paraissent
+trop amples avec les jambes longues (amplitudes prêtes à réduire
+~15 %).
