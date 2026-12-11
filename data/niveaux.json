@@ -2911,8 +2911,8 @@
       ],
       "images": {
         "ciel": "res://assets/fonds/aube/aube_ciel.png",
-        "loin": "res://assets/fonds/aube/aube_relief_loin.png",
-        "milieu": "res://assets/fonds/aube/aube_relief_milieu.png",
+        "loin": "res://assets/fonds/aube/aube_relief_loin_v3.png",
+        "milieu": "res://assets/fonds/aube/aube_relief_milieu_v3.png",
         "milieu2": "res://assets/fonds/aube/aube_relief_milieu2.png",
         "premier_plan": "res://assets/fonds/aube/aube_branche_hd.png"
       },

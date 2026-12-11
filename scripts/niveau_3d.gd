@@ -1165,24 +1165,53 @@ func _creer_terrains(theme: Dictionary) -> void:
 	# (1 tuile / 4 u monde) via uv1_scale par matériau
 	var textured := style != "nuage"
 	var tex_roche: Dictionary = {}
+	# MATIÈRE PEINTE (albedo monde + normales Sobel) : le bruit procédural
+	# lisait « slab uni » ; la tuile peinte donne le grain géologique.
+	# Période = taille de la tuile en px monde → densité constante et
+	# cohérente avec les strates de _det_terrain. Repli : bruit procédural.
+	var albedo_sol: Texture2D = null
+	var normale_sol: Texture2D = null
+	var per_u := 40.0
+	var per_v := 40.0
 	if textured:
-		tex_roche = Tex3DScript.roche()
-		col_corps = Utl.clairer(col_corps, 0.15)   # compense la teinte du bruit
+		var chemin_sol := String(theme.get("sol_texture", ""))
+		if chemin_sol.is_empty() and style == "roche":
+			chemin_sol = "res://assets/textures/tuile_tuiles_roche_test.png"
+		if not chemin_sol.is_empty() and ResourceLoader.exists(chemin_sol):
+			albedo_sol = load(chemin_sol) as Texture2D
+			var chemin_nrm := chemin_sol.get_basename() + "_nrm.png"
+			if ResourceLoader.exists(chemin_nrm):
+				normale_sol = load(chemin_nrm) as Texture2D
+		if albedo_sol != null:
+			per_u = float(albedo_sol.get_width())
+			per_v = float(albedo_sol.get_height())
+			# la tuile peinte est neutre-chaude : on relève le corps pour
+			# que la teinte du thème lise « roche éclairée » et non « boue »
+			col_corps = Utl.clairer(col_corps, 0.30)
+		else:
+			tex_roche = Tex3DScript.roche()
+			col_corps = Utl.clairer(col_corps, 0.15)   # compense la teinte du bruit
 	var mat_corps := _mat(col_corps, rough)
 	var mat_bord := _mat(col_bord, 0.7)
 	var mat_glace := _mat(Color("#9fd8f0"), 0.15, 0.08)
 	# matériau partagé des roches organiques (couleurs par sommet = AO,
-	# UV baking monde/4 → densité constante, un seul matériau par niveau)
+	# UV monde → densité constante, un seul matériau par niveau)
 	var mat_org: StandardMaterial3D = null
 	if textured:
-		# pas de normal_mapping : maillage SurfaceTool sans tangentes
-		# (le noir d'écran de la 5c venait de là) ; le relief vient de
-		# l'albedo bruit × couleurs par sommet (AO)
 		mat_org = mat_corps.duplicate() as StandardMaterial3D
-		mat_org.albedo_texture = tex_roche["albedo"]
+		if albedo_sol != null:
+			mat_org.albedo_texture = albedo_sol
+			if normale_sol != null:
+				# normal mapping activé : les tangentes sont générées sur
+				# le maillage (sinon gl_compat rend noir)
+				mat_org.normal_enabled = true
+				mat_org.normal_texture = normale_sol
+				mat_org.normal_scale = 1.4
+		else:
+			mat_org.albedo_texture = tex_roche["albedo"]
 		mat_org.vertex_color_use_as_albedo = true
 		mat_org.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var col_org_bas := Utl.assombrir(col_corps, 0.42)
+	var col_org_bas := Utl.assombrir(col_corps, 0.42 if albedo_sol == null else 0.55)
 	# passe 1 : segments d'arête (non glace) + profil lissé partagé
 	# entre le maillage roche et la ligne d'arête peinte
 	var liserets: Array = []
@@ -1212,7 +1241,8 @@ func _creer_terrains(theme: Dictionary) -> void:
 			# silhouette rocheuse déterministe (bords jitters vers
 			# l'intérieur uniquement → la surface praticable du Rect2
 			# reste lisible) ; cap avant + jupe latérale, UV monde
-			mi.mesh = _maillage_roche(r, profondeur, col_corps, col_org_bas)
+			mi.mesh = _maillage_roche(r, profondeur, col_corps, col_org_bas,
+				per_u, per_v)
 			mi.position = Vector3(0.0, 0.0, z)
 			mi.material_override = mat_org
 		else:
@@ -1792,7 +1822,7 @@ func _maj_nuages(delta: float) -> void:
 # zigzag, l'éventail reste sain.
 
 func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
-		col_bas: Color) -> ArrayMesh:
+		col_bas: Color, per_u: float = 40.0, per_v: float = 40.0) -> ArrayMesh:
 	var x0 := r.position.x / PXU
 	var x1 := r.end.x / PXU
 	var yt := -r.position.y / PXU
@@ -1824,7 +1854,7 @@ func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
 		for p in [cen, b, a]:  # winding inversé : gl_compat dérive la normale du winding
 			var pv: Vector2 = p
 			st.set_normal(Vector3(0.0, 0.0, 1.0))
-			st.set_uv(Vector2(pv.x / 4.0, pv.y / 4.0))
+			st.set_uv(Vector2(pv.x * PXU / per_u, pv.y * PXU / per_v))
 			st.set_color(_col_roche(pv.y, yt, lh, col_haut, col_bas))
 			st.add_vertex(Vector3(pv.x, pv.y, 0.0))
 	# jupe latérale (triangles indépendants, normales outward)
@@ -1840,9 +1870,11 @@ func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
 		for tv in tri:
 			var p3: Vector3 = tv
 			st.set_normal(nrm)
-			st.set_uv(Vector2(p3.x / 4.0, p3.y / 4.0))
+			st.set_uv(Vector2(p3.x * PXU / per_u, p3.y * PXU / per_v))
 			st.set_color(_col_roche(p3.y, yt, lh, col_haut, col_bas))
 			st.add_vertex(p3)
+	# tangentes : requises par le normal_mapping du matériau roche
+	st.generate_tangents()
 	return st.commit()
 
 func _bord(pts: Array, a: Vector2, b: Vector2, pas: float) -> void:
