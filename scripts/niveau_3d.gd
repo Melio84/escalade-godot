@@ -24,6 +24,7 @@ extends Node3D
 # ============================================================
 
 const NiveauScript := preload("res://scripts/niveau.gd")
+const FondScript := preload("res://scripts/fond.gd")
 const Tex3DScript := preload("res://scripts/textures_3d.gd")
 # Rig Jacques 2.5D : planches de découpe peintes (joueur_3d.gd = rig
 # voxel conservé intact en fallback, réversible par ce seul preload).
@@ -121,6 +122,7 @@ var _tex_ciel_hd: Texture2D = null
 var _mm_parts: MultiMesh      # particules du cerveau (miroir MultiMesh)
 var _mm_motes: MultiMesh      # motes dorées de la porte
 var _nuages: Array = []       # [{node: Node3D, v: float, dy: float}]
+var _mur_n: Node3D = null     # mur de falaise 3D (parallaxe 0,90, thème falaise)
 var _forme_crete: float = 0.5 # 0 = dunes douces, 1 = sommets dentelés
 # profil de crête lissé partagé (maillage roche + liseré peint)
 var _prof_x0 := 0.0
@@ -131,6 +133,21 @@ var _mm_meteo: MultiMesh        # météo ambiante (neige/pluie/feuilles/poussi�
 var _meteo_data: Array = []     # [{x, y, z, v, phase, sc}]
 var _meteo_type := ""
 var tps := 0.0
+
+# Assombrissement vertical des reliefs peints (miroir spatial du
+# SHADER_RELIEF canvas_item de fond.gd : lum 1.10 → 0.70 crête→base).
+# La texture est passée en paramètre (material_override : la texture du
+# Sprite3D ne suffit pas, comme albedo_texture dans _mat_unshade).
+const SHADER_RELIEF_3D := "
+shader_type spatial;
+uniform sampler2D albedo_tex : source_color;
+void fragment() {
+	vec4 c = texture(albedo_tex, UV);
+	float lum = mix(0.70, 1.10, UV.y);
+	ALBEDO = c.rgb * lum;
+	ALPHA = c.a;
+}
+"
 
 const CAP_PARTS := 400        # capacités MultiMesh (au-delà : troncature)
 const CAP_MOTES := 96
@@ -235,6 +252,12 @@ func _maj_parallaxe() -> void:
 				cy + float(p["dy"]), z)
 		else:
 			p["node"].position = Vector3(cx * f, cy * f + (1.0 - f) * -20.0, z)
+	# mur de falaise : parallaxe 0,90 sur les DEUX axes (miroir de
+	# falaise.gd « mur » : position du nœud = caméra × 0,1, enfants aux
+	# coordonnées monde) — la paroi dérive lentement derrière les
+	# plateformes, comme en 2D.
+	if _mur_n != null:
+		_mur_n.position = Vector3(cx * 0.1, cy * 0.1, 0.0)
 
 # ============================================================
 # Construction du monde 3D (à chaque charger_niveau)
@@ -255,6 +278,7 @@ func _construire_monde() -> void:
 	_lum_rim = null
 	_mm_spores = null
 	_nuages.clear()
+	_mur_n = null
 	_mm_meteo = null
 	_meteo_data.clear()
 	_meteo_type = ""
@@ -267,6 +291,8 @@ func _construire_monde() -> void:
 	_fond_hd = _tex_ciel_hd != null
 	_creer_ambiance(theme)
 	_creer_parallaxe(theme)
+	_creer_falaise_3d(theme)
+	_creer_uperpositions(theme)
 	if not _fond_hd:
 		_creer_collines(theme)
 	_creer_terrains(theme)
@@ -437,8 +463,17 @@ func _creer_parallaxe(theme: Dictionary) -> void:
 		# centre écran = dy_px + 270 px → 27 − 38.7).
 		if r_loin != null:
 			var w: float = 2400.0 * ps_da.call(0.12)
+			# Assombrissement du relief (SHADER_RELIEF de fond.gd : lum
+			# 1.10 crête → 0.70 base) reproduit en shader spatial — sans
+			# lui la peinture paraissait une bande saumon crue et plate
+			# en 2.5D alors qu'en 2D elle est noyée dans la brume.
+			# UV.y quad 3D = 0 en BAS → mix inversé par rapport au 2D.
+			var mat_r := ShaderMaterial.new()
+			mat_r.shader = Shader.new()
+			mat_r.shader.code = SHADER_RELIEF_3D
+			mat_r.set_shader_parameter("albedo_tex", r_loin)
 			_ajoute_sprite_da("ReliefLoin", r_loin, w / 2400.0,
-				-50.0, 0.12, 48.0 * 0.12 - 48.0 + w * 0.5, false, -11.7)
+				-50.0, 0.12, 48.0 * 0.12 - 48.0 + w * 0.5, false, -11.7, mat_r)
 		# milieu/proche : hors cadre en 2D (dy 700 px, occlusion
 		# falaise — voir fond.gd) ; idem en 2.5D pour reproduire fidèle-
 		# ment le fond de référence. Les charger en 2.5D empilait trois
@@ -473,7 +508,8 @@ func _couche_parallaxe(nom: String, lw: float, lh: float, z: float,
 # verrou=true → suit la caméra exactement (ciel) ; sinon mode écran
 # (x = -cx×facteur + demi, y = cy + dy) comme les reliefs du Fond 2D.
 func _ajoute_sprite_da(nom: String, tex: Texture2D, ps: float, z: float,
-		facteur: float, demi: float, verrou: bool, dy: float = 0.0) -> void:
+		facteur: float, demi: float, verrou: bool, dy: float = 0.0,
+		mat: Material = null) -> void:
 	var s := Sprite3D.new()
 	s.name = nom
 	s.texture = tex
@@ -487,11 +523,194 @@ func _ajoute_sprite_da(nom: String, tex: Texture2D, ps: float, z: float,
 	s.position.z = z
 	# billboard désactivé (défaut Sprite3D) : plan fixe orienté vers la
 	# caméra orthographique, comme les quads de parallaxe MeshInstance
-	s.material_override = _mat_unshade(tex, Color(1, 1, 1, 1))
+	s.material_override = mat if mat != null else _mat_unshade(tex, Color(1, 1, 1, 1))
 	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_monde.add_child(s)
 	_parallaxe.append({"node": s, "facteur": facteur, "ecran": not verrou,
 		"demi": demi, "dy": dy, "verrou": verrou})
+
+# ---- mur de falaise 3D (thèmes « falaise ») ----
+# Miroir 2.5D du « mur » de falaise.gd _dessiner_mur : paroi rocheuse
+# continue en parallaxe 0,90 DERRIÈRE les plateformes, crête facettée à
+# 190 px au-dessus du sommet des grappes (comme _top_y 2D), liseré chaud
+# sous la crête, crevasses sombres dans les vides. Sans elle, le bas du
+# tableau lointain (opaque dès ~30 % de sa hauteur) restait exposé : une
+# bande saumon crue couvrant ~65 % de l'écran en 2.5D alors qu'en 2D la
+# paroi la recouvre. Dégradé par sommet (pas de texture) → zéro
+# aliasing en minification.
+func _creer_falaise_3d(theme: Dictionary) -> void:
+	if not bool(theme.get("falaise", false)) or not _fond_hd:
+		return
+	# grappes brutes (faille > 26 px = grappes séparées, falaise.gd)
+	var rs: Array = []
+	for m in _cerveau.massifs:
+		rs.append(m["r"] as Rect2)
+	if rs.is_empty():
+		for s0 in _cerveau.solides:
+			rs.append(s0["r"] as Rect2)
+	if rs.is_empty():
+		return
+	rs.sort_custom(func(a, b): return a.position.x < b.position.x)
+	var grappes: Array = []
+	var cur = null
+	for r in rs:
+		if cur == null:
+			cur = {"x0": float(r.position.x), "x1": float(r.end.x),
+				"top": float(r.position.y)}
+		elif float(r.position.x) <= float(cur["x1"]) + 26.0:
+			cur["x1"] = maxf(float(cur["x1"]), float(r.end.x))
+			cur["top"] = minf(float(cur["top"]), float(r.position.y))
+		else:
+			grappes.append(cur)
+			cur = {"x0": float(r.position.x), "x1": float(r.end.x),
+				"top": float(r.position.y)}
+	if cur != null:
+		grappes.append(cur)
+	# couleurs exactes de _dessiner_mur (falaise.gd)
+	var cciel: Array = theme.get("ciel", ["#2a2050", "#8a4a6a", "#f0a860"])
+	var cciel1 := Utl.hc(String(cciel[1]))
+	var cciel2 := Utl.hc(String(cciel[2]))
+	var corps := Utl.hc(String(theme.get("corps", "#2a1a33")))
+	var prof := Utl.hc(String(theme.get("prof", "#160a18")))
+	var mur_col := Utl.melanger(corps, cciel1, 0.24)
+	var mur_haut := Utl.melanger(mur_col, cciel2, 0.30)
+	# repère monde : y = −px/10 (y croît vers le HAUT, comme _monde)
+	var bas3 := -float(_cerveau.hauteur) / PXU - 32.0
+	# référence verticale commune (dégradé continu d'une paroi à l'autre)
+	var top_global := 1e9
+	for g in grappes:
+		top_global = minf(top_global, float(g["top"]))
+	var y_ref := -top_global / PXU + 10.0
+	var zc := -6.0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for g in grappes:
+		var x0 := float(g["x0"]) / PXU - 7.0
+		var x1 := float(g["x1"]) / PXU + 7.0
+		var x0_w := float(g["x0"]) / PXU
+		var top_w := -float(g["top"]) / PXU
+		# variation de ton à grande échelle par grappe (falaise.gd)
+		var teinte := (Utl.hachoir(float(g["x0"]) * 0.77) - 0.5) * 0.24
+		var pas := 4.3   # facettes 43 px comme la crête 2D
+		var n := maxi(2, int((x1 - x0) / pas))
+		for i in n:
+			var xa := lerpf(x0, x1, float(i) / float(n))
+			var xb := lerpf(x0, x1, float(i + 1.0) / float(n))
+			var ya := _top_y_mur(xa, top_w, x0_w)
+			var yb := _top_y_mur(xb, top_w, x0_w)
+			# liseré chaud : fine ligne dorée sous la crête (comme le bord
+			# 2D de falaise.gd), cuite dans les couleurs du sommet
+			var la := _col_mur(ya, y_ref, bas3, mur_col, mur_haut, prof, teinte).lerp(mur_haut, 0.45)
+			var lb := _col_mur(yb, y_ref, bas3, mur_col, mur_haut, prof, teinte).lerp(mur_haut, 0.45)
+			var da := _col_mur(bas3, y_ref, bas3, mur_col, mur_haut, prof, teinte)
+			var db := da
+			# fine bande de crête (2 triangles) + corps dégradé (2 triangles)
+			_tri_mur(st, zc, xa, ya, la, xb, yb, lb, xa, ya - 0.9, la)
+			_tri_mur(st, zc, xb, yb, lb, xb, yb - 0.9, lb, xa, ya - 0.9, la)
+			_tri_mur(st, zc, xa, ya - 0.9, la, xb, yb - 0.9, lb, xa, bas3, da)
+			_tri_mur(st, zc, xb, yb - 0.9, lb, xb, bas3, db, xa, bas3, da)
+	var mi := MeshInstance3D.new()
+	mi.name = "Falaise3D"
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_monde.add_child(mi)
+	_mur_n = mi
+	# crevasses : puits sombres dans les vides entre grappes (falaise.gd)
+	var stc := SurfaceTool.new()
+	stc.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ncrev := 0
+	for i in range(grappes.size() - 1):
+		var ga: Dictionary = grappes[i]
+		var gb: Dictionary = grappes[i + 1]
+		var gx0 := float(ga["x1"]) / PXU + 7.0
+		var gx1 := float(gb["x0"]) / PXU - 7.0
+		if gx1 <= gx0:
+			continue
+		var gy := minf(
+				_top_y_mur(gx0, -float(ga["top"]) / PXU, float(ga["x0"]) / PXU),
+				_top_y_mur(gx1, -float(gb["top"]) / PXU, float(gb["x0"]) / PXU))
+		var cc := Color(prof.r, prof.g, prof.b, 0.80)
+		_tri_mur(stc, zc - 0.1, gx0, gy, cc, gx1, gy, cc, gx1, bas3, cc)
+		_tri_mur(stc, zc - 0.1, gx0, gy, cc, gx1, bas3, cc, gx0, bas3, cc)
+		ncrev += 6
+	if ncrev > 0:
+		var mic := MeshInstance3D.new()
+		mic.name = "Crevasses3D"
+		mic.mesh = stc.commit()
+		var matc := StandardMaterial3D.new()
+		matc.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		matc.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		matc.vertex_color_use_as_albedo = true
+		matc.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mic.material_override = matc
+		mic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_monde.add_child(mic)
+
+# crête facettée d'une grappe (miroir _top_y de falaise.gd, en monde) :
+# sem = sommet + 190 px AU-DESSUS (monde : y croît vers le haut),
+# sinusoïde ±20 px + facettes ±17 px tous 43 px.
+func _top_y_mur(x: float, top_w: float, x0_w: float) -> float:
+	var sem := top_w + 19.0
+	return sem + sin(x * 0.11 + x0_w * 0.01) * 2.0 \
+			+ (Utl.hachoir(floor(x / 4.3) * 3.7 + x0_w) - 0.5) * 3.4
+
+# couleur de la paroi à la hauteur y (miroir de l'ombrage vertical de
+# _dessiner_mur : silhouette mur_col → prof en alpha 0,06→0,52 (t²),
+# puis variation de ton par grappe mélangée à 0,55).
+func _col_mur(y: float, y_ref: float, bas: float, mur_col: Color,
+		mur_haut: Color, prof: Color, teinte: float) -> Color:
+	var t := clampf((y_ref - y) / (y_ref - bas), 0.0, 1.0)
+	var sil := mur_col.lerp(prof, lerpf(0.06, 0.52, t * t))
+	var col_var: Color
+	if teinte > 0.0:
+		col_var = mur_col.lerp(mur_haut, teinte)
+	else:
+		col_var = mur_col.lerp(prof, -teinte)
+	return sil.lerp(col_var, 0.55)
+
+func _tri_mur(st: SurfaceTool, z: float, xa: float, ya: float, ca: Color,
+		xb: float, yb: float, cb: Color, xc: float, yc: float, cc: Color) -> void:
+	st.set_color(ca)
+	st.set_color(cb)
+	st.set_color(cc)
+	st.add_vertex(Vector3(xa, ya, z))
+	st.add_vertex(Vector3(xb, yb, z))
+	st.add_vertex(Vector3(xc, yc, z))
+
+# ---- gradation + vignette 2.5D ----
+# Voiles de cohérence cinématographique du Fond 2D (gradation layer 4,
+# vignette layer 6 de fond.gd) — absents en 2.5D (decor_2d=false), d'où
+# un rendu cru/lavé comparé à la référence 2D. Recréés en CanvasLayer
+# au-dessus de la vue 3D (sous les overlays du cerveau, layer 8).
+func _creer_uperpositions(theme: Dictionary) -> void:
+	if theme.is_empty():
+		return
+	var col := FondScript.gradation_couleur(theme)
+	if col.a > 0.0:
+		var cl_g := CanvasLayer.new()
+		cl_g.layer = 4
+		_monde.add_child(cl_g)
+		var rg := ColorRect.new()
+		rg.color = col
+		rg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		cl_g.add_child(rg)
+	var cl_v := CanvasLayer.new()
+	cl_v.layer = 6
+	_monde.add_child(cl_v)
+	var rv := ColorRect.new()
+	rv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rv.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var matv := ShaderMaterial.new()
+	matv.shader = Shader.new()
+	matv.shader.code = FondScript.SHADER_VIGNETTE
+	rv.material = matv
+	cl_v.add_child(rv)
 
 # chargement d'une couche DA (res://) — null si absente (repli propre)
 func _charger_couche_da(chemin: String) -> Texture2D:
@@ -901,6 +1120,11 @@ func _creer_nuages(theme: Dictionary) -> void:
 	var style := String(theme.get("style", "roche"))
 	if style in ["nuage", "neige", "grotte", "chateau"]:
 		return
+	# Ciel peint HD : pas de banises procédurales — la référence 2D n'en
+	# a pas (voiles de brume à la place) et les masses claires dérivantes
+	# lisaient « l'arrière-plan change/bouge » pendant les déplacements.
+	if _fond_hd:
+		return
 	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
 	var col := Utl.melanger(Utl.hc(ciel[2]), Color.WHITE, 0.55)
 	var tex := Tex3DScript.halo(64, 0.5)
@@ -944,6 +1168,10 @@ func _creer_rayons(theme: Dictionary) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# REFONTE DA : soleil HD bas-droite → oblique miroir des rayons
 		mi.rotation.z = -0.5 if _fond_hd else 0.5
+		# z=0 → les quads alpha s'entremêlaient au tri de profondeur du
+		# terrain (pop au déplacement). Derrière le mur de falaise (-6),
+		# comme les rayons 2D (layer -8, sous la paroi -5).
+		mi.position.z = -6.8 if _fond_hd else 0.0
 		_monde.add_child(mi)
 		_nuages.append({"node": mi, "v": 0.02,
 			"dy": 12.0 + Utl.hachoir(k * 6.3) * 4.0})
