@@ -747,3 +747,41 @@ design (cerveau visible=false) ; la peinture saumon occupe donc ~65 %
 de l'écran en 2.5D. Arbitrage user si parity visuelle desejée.
 RESTE : rig Jacques (voir §6.1 — modèle 3D couleur de l'utilisateur
 ou voie A cutout depuis l'idle peint).
+
+### 2026-12-11 — Rig Jacques « planches de découpe » 2.5D (voie cutout)
+
+LOT : nouveau rig `scripts/joueur_cutout_3d.gd` — Jacques en papier-
+découpé : les 10 pièces détourées des planches fournies par l'utilisateur
+(`assets/jacques/cutout/` : tête, torse, 2 bras, 2 jambes, cape, écharpe,
+corde) sont montées sur un squelette Node3D (racine pieds → hanche →
+torse → épaules/cou) et animées procéduralement. `niveau_3d.gd` bascule
+son preload vers ce rig ; `joueur_3d.gd` (voxel) reste intact en
+fallback réversible par une seule ligne.
+DIAGNOSTIC 1 — pièces blanches : avec `material_override`, la texture
+posée sur le Sprite3D ne suffit PAS (albedo matériau blanc uniforme,
+silhouette blanche). Le helper `_mat_unshade` de niveau_3d.gd posait
+déjà `albedo_texture` sur le matériau — même pattern copié dans
+`_piece()`. Couleurs restaurées.
+DIAGNOSTIC 2 — proportions idle : tête trop petite (0,48 u) et en
+retard → tête 0,55 u, chevauchement profond sur le col (offset 0,38·h),
+pivot +0,03 x. Jambes qui se chevauchaient au repos → cassures ±0,05 x
+(arrière −x assombrie 0,80, avant +x). Cape trop cachée → pivot −0,11 x.
+FIX flip : `cull_mode = DISABLED` sur toutes les pièces — le flip
+`scale.x = −1` inverse le sens des faces, sinon les pièces
+disparaîtraient (test capturé : face à gauche, toutes pièces visibles,
+écharpe/poses miroitées).
+Poses procédurales (poids lissés exp, angles lissés 14/s) : idle
+respiration/bob/micro-balancements ; course ciseaux ±0,65 jambes, bras
+contre-phase ±0,45, torse −0,14, rebond |sin|, cape −0,30 traînante,
+écharpe ondulée (phase synchronisée à la distance, k=0,045 rad/px) ;
+montante jambes repliées / chute évasée bras levés cape −0,75 ; dash
+inclinaison −0,45 tout plaqué arrière, écharpe −1,35 ; atterrissage
+accroupi amorti 0,18 s (hystérésis aérienne 0,08 s comme le rig voxel).
+Validation : captures rig5 idle (gros plan, proportions OK), rig8
+demo t=4,2 (pose aérienne) et t=5,4 (course au sol, cape/écharpe en
+motion), rig9 flip forcé face à gauche — tout visible. Zéro SCRIPT
+ERROR. Mode 2D inchangé.
+HORS PÉRIMÈTRE v1 (à porter ensuite) : poussière/afterimages de dash et
+skins alternatifs du rig voxel (l'art peint est fixe pour l'instant).
+RESTE : playtest utilisateur ; affûtage des poses si ressenti ; mur de
+falaise 2.5D en attente d'arbitrage DA (note ci-dessus).

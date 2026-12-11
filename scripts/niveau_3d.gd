@@ -25,7 +25,9 @@ extends Node3D
 
 const NiveauScript := preload("res://scripts/niveau.gd")
 const Tex3DScript := preload("res://scripts/textures_3d.gd")
-const Joueur3DScript := preload("res://scripts/joueur_3d.gd")
+# Rig Jacques 2.5D : planches de découpe peintes (joueur_3d.gd = rig
+# voxel conservé intact en fallback, réversible par ce seul preload).
+const Joueur3DScript := preload("res://scripts/joueur_cutout_3d.gd")
 
 const PXU := 10.0        # pixels de niveau par unité monde
 const Z_CAM := 10.0      # distance caméra (vue de profil, vers -Z)
