@@ -88,8 +88,11 @@ static func roche() -> Dictionary:
 				amp *= 0.5
 				freq *= 2
 			v /= tot
-			var g := 0.80 + v * 0.20
-			img.set_pixel(xx, yy, Color(g, g, g * 0.97, 1.0))
+			# §6.2 : contraste relevé (0.70..1.0) — à ±10 % la tache
+			# était invisible et la roche lisait « slab uni » ; la
+			# mouture se lit maintenant sans normale (pas de tangentes)
+			var g := 0.70 + v * 0.30
+			img.set_pixel(xx, yy, Color(g, g, g * 0.96, 1.0))
 	var albedo := ImageTexture.create_from_image(img)
 	var normales := _normales(img, 2.2)
 	_cache_roche = {"albedo": albedo, "normales": normales}

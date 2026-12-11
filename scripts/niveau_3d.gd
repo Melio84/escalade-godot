@@ -556,7 +556,7 @@ func _creer_terrains(theme: Dictionary) -> void:
 		mat_org.albedo_texture = tex_roche["albedo"]
 		mat_org.vertex_color_use_as_albedo = true
 		mat_org.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var col_org_bas := Utl.assombrir(col_corps, 0.5)
+	var col_org_bas := Utl.assombrir(col_corps, 0.42)
 	# passe 1 : segments d'arête (non glace) + profil lissé partagé
 	# entre le maillage roche et la ligne d'arête peinte
 	var liserets: Array = []
@@ -1112,8 +1112,20 @@ func _h2(ix: int, iy: int) -> float:
 	return float(n & 0xffff) / 65535.0
 
 func _col_roche(y: float, yt: float, lh: float, ch: Color, cb: Color) -> Color:
-	var t: float = clampf((yt - y) / maxf(lh, 0.01), 0.0, 1.0)
-	return ch.lerp(cb, t * 0.55)
+	# §6.2 : dégradé ancré sur la PROFONDEUR sous l'arête (fade
+	# exponentiel, saturation douce) au lieu de la hauteur relative du
+	# pilier — avant, un pilier haut virait au noir alors qu'un pilier
+	# court restait clair (« plateformes au mauvais rendu » : la
+	# lumière semblait différente d'un pilier à l'autre). Désormais deux
+	# piliers à la même profondeur du monde se lisent identiques.
+	var prof := maxf(yt - y, 0.0)
+	var t: float = 1.0 - exp(-prof * 0.30)
+	var c := ch.lerp(cb, t * 0.62)
+	# rattrapage de lumière sous la ligne d'arête : le soleil rasant
+	# frappe la roche juste sous le liseré (dégradé chaud inversé)
+	if prof < 1.4:
+		c = Utl.clairer(c, 0.15 * (1.0 - prof / 1.4))
+	return c
 
 # ---- piques : rangées de cônes sombres (danger lisible) ----
 

@@ -654,3 +654,19 @@ abs(sin) rapide → remplacé par sin lent 0.35 rad/s, phases éparses
 (i×2.39), alpha 0.32±0.20. Validation : diff 1.5 s après fix ≈ vide
 (2160 px épars vs pop avant), zéro SCRIPT ERROR. Fichiers :
 niveau_3d.gd (_maj_monde_vivant), fond.gd (NoeudCiel._draw).
+
+2026-12-11 (§6.2 accord utilisateur — rendu des plateformes) :
+DIAGNOSTIC captures : piliers = slabs unis, lumière incohérente d'un
+pilier à l'autre (le pilier central virait au noir), texture roche
+invisible. FIX 1 (_col_roche) : dégradé vertical ancré sur la
+PROFONDEUR sous l'arête (fade exponentiel 1-exp(-prof×0.30),
+saturation 0.62) au lieu de la hauteur relative du pilier → deux
+piliers à la même profondeur du monde se lisent identiques ; +
+rattrapage de lumière sous la ligne d'arête (clairer 0.15 sur
+prof<1.4 — le soleil rasant frappe la roche sous le liseré).
+FIX 2 : col_org_bas assombri 0.5→0.42. FIX 3 (textures_3d.gd) :
+contraste de la mouture roche relevé 0.80..1.0 → 0.70..1.0 (à ±10 %
+la tache était invisible ; sans normales ni tangentes l'albedo porte
+le relief). Capture s6_sol_avant2 : piliers uniformes, mouture lisible.
+Zéro SCRIPT ERROR. Reste identifié (lot suivant) : fine couture
+pointillée verticale entre colonnes organiques adjacentes.
