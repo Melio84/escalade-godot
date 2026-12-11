@@ -1420,14 +1420,17 @@ func _maj_monde_vivant(_delta: float) -> void:
 			var yy := float(s["y"]) + \
 				sin(tps * float(s["sp"]) + float(s["ph"])) * 0.35
 			var xx := float(s["x"]) + sin(tps * 0.31 + float(s["ph"])) * 0.5
-			var tw := 0.45 + 0.55 * maxf(0.0, sin(tps * float(s["tw"]) \
-				+ float(s["ph"]) * 1.7))
-			var sc := float(s["sc"]) * (0.8 + 0.3 * tw)
+			# scintillement DOUX (§6.1) : sin COMPLET décalé, l'alpha ne
+			# descend jamais à 0 — l'ancien max(0,sin) faisait disparaître
+			# puis réapparaître les spores (« le fond scintille par moment »)
+			var tw := 0.62 + 0.38 * sin(tps * float(s["tw"]) * 0.5 \
+				+ float(s["ph"]) * 1.7)
+			var sc := float(s["sc"]) * (0.9 + 0.1 * tw)
 			_mm_spores.set_instance_transform(i, Transform3D(Basis(),
 				Vector3(xx, yy, float(s["z"]))).scaled_local(
 				Vector3(sc, sc, 1.0)))
 			var c: Color = s["col"]
-			_mm_spores.set_instance_color(i, Color(c.r, c.g, c.b, tw * 0.8))
+			_mm_spores.set_instance_color(i, Color(c.r, c.g, c.b, tw * 0.55))
 	if _lum_rim != null and _cerveau.joueur != null:
 		var j: Node2D = _cerveau.joueur
 		# RimChaud DERRIÈRE le joueur (z -1.7 au lieu de +2.2) : placé

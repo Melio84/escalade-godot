@@ -122,7 +122,9 @@ class NoeudCiel extends Node2D:
 				var x := Utl.hachoir(float(i) * 12.9) * vw
 				var y := Utl.hachoir(float(i) * 7.7 + 3.0) * vh * 0.62
 				var r := 0.6 + Utl.hachoir(float(i) * 3.1) * 1.1
-				var a := 0.25 + 0.45 * absf(sin(tps * 0.5 + float(i)))
+				# scintillement DOUX (§6.1) : sin complet lent, phases
+				# éparses — l'ancien abs(sin) pulsait vite et franc
+				var a := 0.32 + 0.20 * sin(tps * 0.35 + float(i) * 2.39)
 				draw_circle(Vector2(x, y), r, Color(col_etoile.r, col_etoile.g, col_etoile.b, a))
 				if r > 1.3:
 					draw_texture(tex_etoile_halo, Vector2(x - 5.0, y - 5.0),

@@ -640,3 +640,17 @@ en dash — plus de clignement pendant le dash (yeux mi-clos fixes).
 Captures jp_v22 idle/air : traînées lisibles en chute, zéro SCRIPT
 ERROR. Contrôle qualité démo (jp_v21 run/air) : pose saut+jambe
 repliée à l'apex, écharpe en vol, puffs synchro — conformes.
+
+2026-12-11 (§6.1 accord utilisateur — scintillement du fond éveil) :
+DIAGNOSTIC par captures rapprochées + diff pixels (t=2.0/2.3/2.6/2.9) :
+le ciel HD est statique ; seuls bougeaient les spores additifs et de
+fins points épars. CAUSE : alpha des spores = tw×0.8 avec
+tw = 0.45+0.55×max(0,sin) → l'alpha tombait à 0 PUIS repop (pop-in
+périodique = « scintille par moment »). FIX : sin COMPLET décalé
+(0.62+0.38×sin, fréquence ×0.5), alpha plancher ~0.13, multiplier
+0.8→0.55, pulsation de taille réduite (0.9+0.1×tw). Même symptôme en
+2D : étoiles de fond.gd (thème aube a particules=etoiles) en
+abs(sin) rapide → remplacé par sin lent 0.35 rad/s, phases éparses
+(i×2.39), alpha 0.32±0.20. Validation : diff 1.5 s après fix ≈ vide
+(2160 px épars vs pop avant), zéro SCRIPT ERROR. Fichiers :
+niveau_3d.gd (_maj_monde_vivant), fond.gd (NoeudCiel._draw).
