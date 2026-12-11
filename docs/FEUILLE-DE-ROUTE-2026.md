@@ -899,3 +899,53 @@ inchangé.
 RESTE : playtest utilisateur ; affûtage dash si les ciseaux paraissent
 trop amples avec les jambes longues (amplitudes prêtes à réduire
 ~15 %).
+
+### 2026-12-11 (bis) — Scènes Éveil 2.5D : paroi géologique + avant-plan + pose dash
+
+POSE DASH recalée sur « run jacques 5.png » (fournie par l'utilisateur,
+mesures pixels : ceinture (1266,989), botte avant relevée (1227,1372),
+botte arrière (679,1694) → cuisse avant ~23° genou PLAGÉ pied relevé,
+jambe arrière TENDUE ~40° derrière, tronc penché léger, bras avant poing
+levé devant la poitrine, bras arrière PENDANT) :
+- joueur_cutout_3d.gd : jambe_av 0,62→0,45 (la pièce est déjà pliée —
+  l'ancienne amplitude sur-tendait), jambe_ar −0,85→−0,70, root −0,42→
+  −0,30, torse −0,12→−0,10, bras_av −0,55→−0,75 (poing levé), bras_ar
+  −0,80→+0,25 (l'ancien « bras levés des deux côtés » ne collait pas
+  à la course : le bras arrière pend maintenant). Cape −0,70.
+
+PAROI 3D — détail géologique (miroir du lot « paroi PEINTE » de
+falaise.gd, absent en 2.5D = RESTE du journal précédent) :
+- _det_strates_tuile : tuile mur_strates (Qwen 2048) échantillonnée en
+  espace MONDE — bandes verticales 2,8 u suivant la crête (marge +0,6 u
+  comme les 6 px 2D), miroir périodique (_miroir_mod3), segments
+  verticaux découpés aux bornes miroir (UV linéaires par quad), teinte
+  modu (0,62 0,58 0,66) α0,34 atténuée par l'ombrage vertical t²
+  (règle DA : détail sans clarté). Mesh « Strates3D » z=−5,95.
+- _det_mur : coulures d'érosion (stries prof α0,14, 1/13 u, longueur
+  6–22 u + wig), 6 strates horizontales (α0,04, pente −0,4 u), pierres
+  saillantes (polygones 5 pts prof α0,18 + arête chaude lum α0,14,
+  1/22 u) — un mesh alpha « DetailMur3D ».
+- Crevasses : rectangles plats α0,8 remplacés par le miroir v29/v32 —
+  bords dentelés évasés (20 marches, ±1,3 u × (0,35+f²·1,8)), alpha
+  0,30→0,82 vers le fond, liserés chauds bord/lum sur les deux bords,
+  halo de brume lum (disque radial 64 px, α0,055 comme 2D, étiré
+  20 u de haut, centre cy0−27 u).
+
+AVANT-PLAN : branche « premier_plan » du thème (aube_branche_hd.png)
+recréée en 2.5D — z=2,5 (devant le plan de jeu 0,6, le joueur passe
+derrière comme en 2D), parallaxe 0,42 (même formule ancre que les
+reliefs), dy verrou écran (haut à +25 u au-dessus du bord haut),
+alpha 0,92. Le 2.5D avait perdu l'encadrement du 2D (couches
+proche/loin/avant-plan demandées par l'utilisateur).
+
+Validation : captures r1_idle/r1_dash/r1_x2 vs référence 2D forcée
+(--rendu=2d) en x=1900 — diffs zone ciel 21,9 / mur 17,5 / branche
+16,5 sur 255 (dans la tolérance du lot fonds), strates et coulures
+visibles sur la paroi, branche présente aux deux coins, zéro SCRIPT
+ERROR. Mode 2D inchangé (scripts touchés : niveau_3d.gd +
+joueur_cutout_3d.gd uniquement). NB captures : les options sauvegardées
+sont en 25d → la référence 2D exige --rendu=2d explicite.
+RESTE : playtest utilisateur (pose dash, densité strates) ; nouvelles
+découpes Jacques annoncées par l'utilisateur (intégrer à réception) ;
+vertical de la branche verrouillé écran alors que le 2D dérive ×0,168
+(négligeable en niveaux horizontaux, à réévaluer si niveau vertical).

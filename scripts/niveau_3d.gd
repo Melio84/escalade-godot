@@ -474,6 +474,22 @@ func _creer_parallaxe(theme: Dictionary) -> void:
 			mat_r.set_shader_parameter("albedo_tex", r_loin)
 			_ajoute_sprite_da("ReliefLoin", r_loin, w / 2400.0,
 				-50.0, 0.12, 48.0 * 0.12 - 48.0 + w * 0.5, false, -11.7, mat_r)
+		# BRANCHE PREMIER PLAN (miroir fond.gd : layer 2, facteur 0,42,
+		# base écran (−170,−250) px, alpha 0,92) — absente en 2.5D : le
+		# 2D encadrait la scène d'une branche sombre en avant-plan, le
+		# 2.5D non (demande utilisateur : couches proche/loin/avant-plan).
+		# z = 2,5 : devant le plan de jeu (0,6) — le joueur passe derrière.
+		var tex_avant := _charger_couche_da(String(
+			theme.get("images", {}).get("premier_plan", "")))
+		if tex_avant != null:
+			var w_av := float(tex_avant.get_width()) / PXU
+			var h_av := float(tex_avant.get_height()) / PXU
+			# ancre 2D top-left (−170,−250) px, défilement ×0,42 :
+			# centre monde x = cx·(1−f) + 23,3 + w/2 ; y verrou écran
+			# (haut à +25 u au-dessus du bord haut) → dy = 79 − h/2.
+			_ajoute_sprite_da("BrancheAvant", tex_avant, 0.1, 2.5, 0.42,
+				23.3 + w_av * 0.5, false, 79.0 - h_av * 0.5,
+				_mat_unshade(tex_avant, Color(1.0, 1.0, 1.0, 0.92)))
 		# milieu/proche : hors cadre en 2D (dy 700 px, occlusion
 		# falaise — voir fond.gd) ; idem en 2.5D pour reproduire fidèle-
 		# ment le fond de référence. Les charger en 2.5D empilait trois
@@ -574,6 +590,8 @@ func _creer_falaise_3d(theme: Dictionary) -> void:
 	var prof := Utl.hc(String(theme.get("prof", "#160a18")))
 	var mur_col := Utl.melanger(corps, cciel1, 0.24)
 	var mur_haut := Utl.melanger(mur_col, cciel2, 0.30)
+	var bord := Utl.hc(String(theme.get("bord", "#e8a05a")))
+	var lum_mur := Utl.hc(String(theme.get("lum", "#ffc08a")))
 	# repère monde : y = −px/10 (y croît vers le HAUT, comme _monde)
 	var bas3 := -float(_cerveau.hauteur) / PXU - 32.0
 	# référence verticale commune (dégradé continu d'une paroi à l'autre)
@@ -620,24 +638,72 @@ func _creer_falaise_3d(theme: Dictionary) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_monde.add_child(mi)
 	_mur_n = mi
-	# crevasses : puits sombres dans les vides entre grappes (falaise.gd)
+	# ---- DA 2026-12 (miroir 2.5D du détail géologique de falaise.gd) :
+	# tuile de strates PEINTES échantillonnée en espace monde, coulures
+	# d'érosion, strates horizontales et pierres saillantes — la paroi 3D
+	# était un aplat plat face à la 2D enrichie (noté RESTE au journal).
+	_det_strates_tuile(grappes, zc, bas3, y_ref, theme)
+	_det_mur(grappes, zc, prof, lum_mur)
+	# crevasses : puits sombres DENTELÉS dans les vides entre grappes
+	# (miroir falaise.gd v29/v32 : bords irréguliers évasés vers le bas,
+	# alpha 0,30→0,82 vers le fond, liserés chauds rasants, halo brume)
 	var stc := SurfaceTool.new()
 	stc.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var zcr := zc - 0.2
 	var ncrev := 0
 	for i in range(grappes.size() - 1):
 		var ga: Dictionary = grappes[i]
 		var gb: Dictionary = grappes[i + 1]
-		var gx0 := float(ga["x1"]) / PXU + 7.0
-		var gx1 := float(gb["x0"]) / PXU - 7.0
-		if gx1 <= gx0:
+		var cx0 := float(ga["x1"]) / PXU - 1.0
+		var cx1 := float(gb["x0"]) / PXU + 1.0
+		if cx1 <= cx0:
 			continue
-		var gy := minf(
-				_top_y_mur(gx0, -float(ga["top"]) / PXU, float(ga["x0"]) / PXU),
-				_top_y_mur(gx1, -float(gb["top"]) / PXU, float(gb["x0"]) / PXU))
-		var cc := Color(prof.r, prof.g, prof.b, 0.80)
-		_tri_mur(stc, zc - 0.1, gx0, gy, cc, gx1, gy, cc, gx1, bas3, cc)
-		_tri_mur(stc, zc - 0.1, gx0, gy, cc, gx1, bas3, cc, gx0, bas3, cc)
-		ncrev += 6
+		var cy0 := minf(-float(ga["top"]) / PXU, -float(gb["top"]) / PXU) - 0.6
+		var gr2 := float(ga["x0"]) * 1.37 + float(gb["x1"]) * 0.71
+		var nb2 := 20
+		var bg: Array = []
+		var bd: Array = []
+		for j in range(nb2 + 1):
+			var f := float(j) / float(nb2)
+			var yy := lerpf(cy0, bas3, f)
+			var elarg := f
+			var jl := (Utl.hachoir(gr2 + j * 7.7) - 0.5) * 2.6 * (0.35 + f * f * 1.8)
+			var jr := (Utl.hachoir(gr2 + j * 5.3) - 0.5) * 2.6 * (0.35 + f * f * 1.8)
+			bg.append(Vector2(cx0 - elarg + jl, yy))
+			bd.append(Vector2(cx1 + elarg + jr, yy))
+		for j in range(nb2):
+			var f0 := float(j) / float(nb2)
+			var f1 := float(j + 1.0) / float(nb2)
+			var c0 := Color(prof.r, prof.g, prof.b,
+				lerpf(0.30, 0.82, clampf(f0 * 1.6, 0.0, 1.0)))
+			var c1 := Color(prof.r, prof.g, prof.b,
+				lerpf(0.30, 0.82, clampf(f1 * 1.6, 0.0, 1.0)))
+			_tri_c(stc, zcr, bg[j], bd[j], bd[j + 1], c0, c0, c1)
+			_tri_c(stc, zcr, bg[j], bd[j + 1], bg[j + 1], c0, c1, c1)
+			ncrev += 2
+			# liserés chauds des bords de faille (lumière rasante 2D)
+			_quad_seg(stc, zcr + 0.02, bg[j], bg[j + 1], 0.08,
+				Color(bord.r, bord.g, bord.b, 0.20))
+			_quad_seg(stc, zcr + 0.02, bd[j], bd[j + 1], 0.07,
+				Color(bord.r, bord.g, bord.b, 0.12))
+		# halo de brume lointaine (le fond « se recule ») : disque radial
+		# lum α0,055 comme le disque_radial 2D, étiré 200 px de haut
+		var halo := Sprite3D.new()
+		halo.name = "BrumeCrevasse%d" % i
+		halo.texture = Tex3DScript.halo(64, 0.9)
+		halo.pixel_size = 0.1
+		var mhh := StandardMaterial3D.new()
+		mhh.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mhh.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mhh.albedo_texture = halo.texture
+		mhh.albedo_color = Color(lum_mur.r, lum_mur.g, lum_mur.b, 1.0)
+		mhh.cull_mode = BaseMaterial3D.CULL_DISABLED
+		halo.material_override = mhh
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# centre 2D du rect (cx0−10, cy0+170, w+20, 200) → monde cy0−27
+		halo.position = Vector3((cx0 + cx1) * 0.5, cy0 - 27.0, zcr + 0.1)
+		halo.scale = Vector3((cx1 - cx0 + 2.0) / 6.4, 20.0 / 6.4, 1.0)
+		_monde.add_child(halo)
 	if ncrev > 0:
 		var mic := MeshInstance3D.new()
 		mic.name = "Crevasses3D"
@@ -681,6 +747,191 @@ func _tri_mur(st: SurfaceTool, z: float, xa: float, ya: float, ca: Color,
 	st.add_vertex(Vector3(xa, ya, z))
 	st.add_vertex(Vector3(xb, yb, z))
 	st.add_vertex(Vector3(xc, yc, z))
+
+# ---- Helpers géométrie alpha du détail de paroi ----
+
+func _tri_c(st: SurfaceTool, z: float, a: Vector2, b: Vector2, c: Vector2,
+		ca: Color, cb: Color, cc: Color) -> void:
+	st.set_color(ca)
+	st.add_vertex(Vector3(a.x, a.y, z))
+	st.set_color(cb)
+	st.add_vertex(Vector3(b.x, b.y, z))
+	st.set_color(cc)
+	st.add_vertex(Vector3(c.x, c.y, z))
+
+# Bande le long d'un segment (largeur horizontale 2w) — coulures,
+# liserés de faille, arêtes de pierres.
+func _quad_seg(st: SurfaceTool, z: float, a: Vector2, b: Vector2,
+		w: float, c: Color) -> void:
+	for v in [Vector3(a.x - w, a.y, z), Vector3(a.x + w, a.y, z),
+			Vector3(b.x + w, b.y, z), Vector3(a.x - w, a.y, z),
+			Vector3(b.x + w, b.y, z), Vector3(b.x - w, b.y, z)]:
+		st.set_color(c)
+		st.add_vertex(v)
+
+# miroir périodique (falaise.gd _miroir_mod) — tuiles sans couture
+func _miroir_mod3(v: float, p: float) -> float:
+	var m := fmod(v, 2.0 * p)
+	if m < 0.0:
+		m += 2.0 * p
+	if m > p:
+		m = 2.0 * p - m
+	return m
+
+# ---- Tuile de strates PEINTES sur la paroi 3D ----
+# Miroir spatial de falaise.gd _dessiner_strates : bandes verticales de
+# 28 px suivant la crête, échantillonnage de la tuile Qwen 2048 en
+# espace MONDE (strates stables, ancrées au sol), miroir périodique,
+# teinte sombre modu (0,62 0,58 0,66) α 0,34 atténuée par l'ombrage
+# vertical (règle DA : la tuile n'apporte que du DÉTAIL, jamais de
+# clarté). Segments verticaux découpés aux bornes miroir pour que les
+# UV restent linéaires dans chaque quad.
+func _det_strates_tuile(grappes: Array, zc: float, bas3: float,
+		y_ref: float, theme: Dictionary) -> void:
+	var chemin := String(theme.get("mur_strates", ""))
+	if chemin == "" or not ResourceLoader.exists(chemin):
+		return
+	var tex := load(chemin) as Texture2D
+	if tex == null:
+		return
+	var period := float(tex.get_width())
+	var pas := 2.8
+	var zt := zc + 0.05
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for g in grappes:
+		var x0 := float(g["x0"]) / PXU - 7.0
+		var x1 := float(g["x1"]) / PXU + 7.0
+		var x0_w := float(g["x0"]) / PXU
+		var top_w := -float(g["top"]) / PXU
+		var x := x0
+		while x < x1 - 0.01:
+			var yt := _top_y_mur(x + pas * 0.5, top_w, x0_w) - 0.6
+			if yt > bas3:
+				var u0 := _miroir_mod3(x * PXU + 311.0, period) / period
+				var u1 := _miroir_mod3((x + pas) * PXU + 311.0, period) / period
+				# bornes miroir entre bas3 et yt (y = (97 − k·period)/10)
+				var kmin := int(floor((97.0 - yt * 10.0) / period)) - 1
+				var kmax := int(ceil((97.0 - bas3 * 10.0) / period)) + 1
+				var ys_seg: Array = [bas3, yt]
+				for k in range(kmin, kmax + 1):
+					var yy := (97.0 - float(k) * period) / 10.0
+					if yy > bas3 and yy < yt:
+						ys_seg.append(yy)
+				ys_seg.sort()
+				for i2 in range(ys_seg.size() - 1):
+					var ya2: float = ys_seg[i2]
+					var yb2: float = ys_seg[i2 + 1]
+					var va := _miroir_mod3(-ya2 * 10.0 + 97.0, period) / period
+					var vb := _miroir_mod3(-yb2 * 10.0 + 97.0, period) / period
+					var ta := clampf((y_ref - ya2) / (y_ref - bas3), 0.0, 1.0)
+					var tb := clampf((y_ref - yb2) / (y_ref - bas3), 0.0, 1.0)
+					var fa := 1.0 - 0.5 * lerpf(0.06, 0.52, ta * ta)
+					var fb := 1.0 - 0.5 * lerpf(0.06, 0.52, tb * tb)
+					var ca := Color(0.62 * fa, 0.58 * fa, 0.66 * fa, 0.34)
+					var cb := Color(0.62 * fb, 0.58 * fb, 0.66 * fb, 0.34)
+					# quad UV : haut (va) bas (vb), teinte par sommet
+					st.set_color(ca)
+					st.set_uv(Vector2(u0, va))
+					st.add_vertex(Vector3(x, ya2, zt))
+					st.set_color(ca)
+					st.set_uv(Vector2(u1, va))
+					st.add_vertex(Vector3(x + pas, ya2, zt))
+					st.set_color(cb)
+					st.set_uv(Vector2(u1, vb))
+					st.add_vertex(Vector3(x + pas, yb2, zt))
+					st.set_color(ca)
+					st.set_uv(Vector2(u0, va))
+					st.add_vertex(Vector3(x, ya2, zt))
+					st.set_color(cb)
+					st.set_uv(Vector2(u1, vb))
+					st.add_vertex(Vector3(x + pas, yb2, zt))
+					st.set_color(ca)
+					st.set_uv(Vector2(u0, vb))
+					st.add_vertex(Vector3(x, yb2, zt))
+			x += pas
+	var mi := MeshInstance3D.new()
+	mi.name = "Strates3D"
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = tex
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_monde.add_child(mi)
+
+# ---- Coulures d'érosion + strates horizontales + pierres saillantes ----
+# Miroir 2.5D des trois détails « paroi PEINTE » de falaise.gd
+# _dessiner_mur : stries verticales sombres (prof α0,14), 6 lignes de
+# strates (α0,04) et pierres anguleuses (prof α0,18 + arête chaude
+# lum α0,14) — tout dans UN mesh alpha unique.
+func _det_mur(grappes: Array, zc: float, prof: Color,
+		lum: Color) -> void:
+	var zt := zc + 0.05
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for g in grappes:
+		var x0 := float(g["x0"]) / PXU - 7.0
+		var x1 := float(g["x1"]) / PXU + 7.0
+		var x0_w := float(g["x0"]) / PXU
+		var top_w := -float(g["top"]) / PXU
+		# --- coulures d'érosion (stries verticales sombres) ---
+		var cs := Color(prof.r, prof.g, prof.b, 0.14)
+		var nb_s := maxi(3, int((x1 - x0) / 13.0))
+		for j in range(nb_s):
+			var sx := x0 + 3.0 + Utl.hachoir(float(g["x0"]) * 1.9 + j * 11.3) * (x1 - x0 - 6.0)
+			var sy0 := _top_y_mur(sx, top_w, x0_w) - 0.8
+			var lg := 6.0 + Utl.hachoir(j * 7.7 + float(g["x0"])) * 16.0
+			var wig := (Utl.hachoir(j * 3.1) - 0.5) * 1.2
+			var ws := 0.15 + Utl.hachoir(j * 5.9) * 0.2
+			var p1 := Vector2(sx + wig * 0.4, sy0 - lg * 0.5)
+			var p2 := Vector2(sx + wig, sy0 - lg)
+			_quad_seg(st, zt, Vector2(sx, sy0), p1, ws, cs)
+			_quad_seg(st, zt, p1, p2, ws, cs)
+		# --- strates horizontales (6 lignes, α0,04, légère pente) ---
+		var ch := Color(prof.r, prof.g, prof.b, 0.04)
+		for j in range(6):
+			var ys := -((float(g["top"]) + 30.0 + float(j) * 52.0 \
+				+ Utl.hachoir(float(g["x0"]) + j) * 14.0) / PXU)
+			_quad_seg(st, zt, Vector2(x0 + 0.6, ys),
+				Vector2(x1 - 0.6, ys - 0.4), 0.1, ch)
+		# --- pierres saillantes (silhouettes anguleuses) ---
+		var cf := Color(prof.r, prof.g, prof.b, 0.18)
+		var cl := Color(lum.r, lum.g, lum.b, 0.14)
+		var nb_p := maxi(2, int((x1 - x0) / 22.0))
+		for j in range(nb_p):
+			var px := x0 + 4.0 + Utl.hachoir(float(g["x0"]) * 1.3 + j * 7.7) * (x1 - x0 - 9.0)
+			var py := float(g["top"]) + 20.0 + Utl.hachoir(j * 5.1 + float(g["x0"])) * 200.0
+			var pw := 30.0 + Utl.hachoir(j * 9.3) * 45.0
+			var ph := 16.0 + Utl.hachoir(j * 4.9 + 2.0) * 22.0
+			# points 2D (y vers le BAS) → monde (y vers le HAUT)
+			var pts: Array = []
+			for p in [Vector2(px, py),
+					Vector2(px + pw * 0.35, py - ph * 0.7),
+					Vector2(px + pw * 0.8, py - ph * 0.35),
+					Vector2(px + pw, py + ph * 0.3),
+					Vector2(px + pw * 0.5, py + ph * 0.55)]:
+				pts.append(Vector2(p.x / PXU, -p.y / PXU))
+			_tri_c(st, zt, pts[0], pts[1], pts[2], cf, cf, cf)
+			_tri_c(st, zt, pts[0], pts[2], pts[3], cf, cf, cf)
+			_tri_c(st, zt, pts[0], pts[3], pts[4], cf, cf, cf)
+			# arête chaude rasante sur les deux segments du haut
+			_quad_seg(st, zt + 0.01, pts[0], pts[1], 0.075, cl)
+			_quad_seg(st, zt + 0.01, pts[1], pts[2], 0.075, cl)
+	var mi := MeshInstance3D.new()
+	mi.name = "DetailMur3D"
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_monde.add_child(mi)
 
 # ---- gradation + vignette 2.5D ----
 # Voiles de cohérence cinématographique du Fond 2D (gradation layer 4,

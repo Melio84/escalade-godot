@@ -626,18 +626,20 @@ func _poses(tps: float, vy: float) -> Dictionary:
 	if wd > 0.0:
 		var dd: float = float(_j.dash_dx) * float(_j.face)  # +x local
 		var dy: float = float(_j.dash_dy)                   # −y = haut
-		var incline: float = -0.42 + dy * 0.28 - clampf(absf(dd) / 600.0, 0.0, 1.0) * 0.10
+		var incline: float = -0.30 + dy * 0.28 - clampf(absf(dd) / 600.0, 0.0, 1.0) * 0.10
 		a["root"] = lerpf(a["root"], incline, wd)
 		a["hanche_y"] = lerpf(a["hanche_y"], -0.04, wd)     # centre de gravité bas
-		# grand ciseaux figé en l'air : avant tendu devant (frappée du
-		# talon), arrière tendu derrière (poussée) — lecture « dash »
-		# immédiate, pas la jambe de course.
-		a["jambe_av"] = lerpf(a["jambe_av"], 0.62, wd)
-		a["jambe_ar"] = lerpf(a["jambe_ar"], -0.85, wd)
-		a["torse"] = lerpf(a["torse"], -0.12, wd)
-		a["bras_av"] = lerpf(a["bras_av"], -0.55, wd)
-		a["bras_ar"] = lerpf(a["bras_ar"], -0.80, wd)
-		a["cape"] = lerpf(a["cape"], -0.65, wd)
+		# DA 2026-12 : pose calée sur « run jacques 5.png » (mesures
+		# pixels : cuisse avant ~23° AVANT genou PLAGÉ pied relevé, jambe
+		# arrière TENDUE ~40° derrière poussée, tronc penché léger, bras
+		# avant poing levé devant la poitrine, bras arrière PENDANT —
+		# l'ancien ciseaux tendu+bras levés des deux côtés ne collait pas).
+		a["jambe_av"] = lerpf(a["jambe_av"], 0.45, wd)
+		a["jambe_ar"] = lerpf(a["jambe_ar"], -0.70, wd)
+		a["torse"] = lerpf(a["torse"], -0.10, wd)
+		a["bras_av"] = lerpf(a["bras_av"], -0.75, wd)
+		a["bras_ar"] = lerpf(a["bras_ar"], 0.25, wd)
+		a["cape"] = lerpf(a["cape"], -0.70, wd)
 		a["echarpe"] = lerpf(a["echarpe"], -1.35, wd)
 
 	# --- atterrissage : accroupi amorti ---
