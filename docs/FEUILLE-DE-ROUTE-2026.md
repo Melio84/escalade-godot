@@ -785,3 +785,31 @@ HORS PÉRIMÈTRE v1 (à porter ensuite) : poussière/afterimages de dash et
 skins alternatifs du rig voxel (l'art peint est fixe pour l'instant).
 RESTE : playtest utilisateur ; affûtage des poses si ressenti ; mur de
 falaise 2.5D en attente d'arbitrage DA (note ci-dessus).
+
+### 2026-12-11 — Juice Jacques 2.5D : poussière, afterimages, ombre, tissu
+
+LOT : amélioration graphiques du rig cutout (joueur_cutout_3d.gd),
+portant depuis le rig voxel les effets déjà validés en DA :
+- POUSSIÈRE (MultiMesh 64 quads halo, TEX3DScript.halo) : atterrissage
+  franc (nuage + onde de sol allongée), décollage, foulées de course
+  (~55 px de distance), étincelles directionnelles + bandes de vent
+  bleutées au dash — mêmes formules que joueur_3d.gd::_pousser.
+- AFTERIMAGES DE DASH : _racine.duplicate() (sous-arborescence sans
+  script), matériaux unshaded bleutés alpha 0.35, un tous les 0,07 s,
+  dissolution 0,30 s, max 5 — traînée de vitesse figée.
+- OMBRE DE CONTACT : ellipse halo sombre cherchant le solide le plus
+  haut sous le joueur (_j.solides), alpha/rétrécissement selon la
+  hauteur, z=0,5 (devant la roche, derrière le joueur) — ancrage au
+  sol en 2.5D.
+- TISSU VIVANT : shader assets/shaders/tissu.gdshader (ripple UV,
+  amplitude croissante depuis l'attache) sur cape (sens 0) et écharpe
+  (sens 1) ; amp piloté par |vx|/maxRun + air/dash. render_mode
+  unshaded/cull_disabled/blend_mix (compat GL OK, flip du rig OK).
+- MORT : port du fondu voxel — rotation + flottement + alpha 0,7 s
+  (fondu shader via uniforme « fondu », albedo via _pieces[]).
+- OUTIL CAPTURE : --demo dash périodique au sol (main.gd, toutes les
+  2,5 s si vx>120) pour capturer les effets de dash.
+Validation : captures rigA — idle (ombre visible, écharpe ondulée),
+demo t=3,6 (3 afterimages + étincelles bleues), t=4,4 (poussière
+d'atterrissage). Zéro SCRIPT ERROR. Mode 2D inchangé.
+RESTE : playtest utilisateur ; affûtage amplitudes si trop discret.

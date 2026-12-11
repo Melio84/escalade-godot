@@ -16,15 +16,20 @@ extends Node3D
 # bas → y monde = −y cerveau (conversion à la construction).
 #
 # Rendu : Sprite3D unshaded, alpha, cull désactivé (impératif : le
-# flip scale.x=-1 inverse le sens des faces, sinon les pièces
-# disparaîtraient).
+# flip scale.x=-1 inverse les faces, sinon les pièces
+# disparaîtraient). Cape et écharpe pilotées par le shader tissu
+# (assets/shaders/tissu.gdshader, ripple UV selon la vitesse).
 #
-# Hors périmètre v1 (le rig voxel les avait) : poussière/afterimages
-# de dash et skins alternatifs (l'art peint est fixe pour l'instant).
+# Juice porté du rig voxel (joueur_3d.gd) : poussière (atterrissage,
+# onde de sol, foulées, étincelles + bandes de vent de dash),
+# afterimages fantômes de dash, ombre de contact au sol, fondu de
+# mort. Hors périmètre : skins alternatifs (l'art peint est fixe).
 # ============================================================
 
 const PXU := 10.0   # pixels de niveau par unité monde (comme niveau_3d)
 const CUT := "res://assets/jacques/cutout/"
+const TEX3DScript := preload("res://scripts/textures_3d.gd")
+const TISSU := preload("res://assets/shaders/tissu.gdshader")
 
 # --- hauteurs cibles des pièces (unités monde, joueur = 2.2u) ---
 const H_JAMBE := 0.92
@@ -53,12 +58,26 @@ var _cape_p: Node3D
 var _echarpe_p: Node3D
 var _corde_n: Node3D
 
+var _pieces: Array = []        # [{s: Sprite3D, col: Color}] — fondu de mort
+var _mat_cape: ShaderMaterial  # shader tissu (ripple UV piloté vitesse)
+var _mat_echarpe: ShaderMaterial
+
+var _ombre: Sprite3D           # ombre de contact douce au sol
+var _mm_pds: MultiMesh         # poussière (64 quads instanciés)
+var _pds: Array = []           # particules de poussière actives
+var _fantomes: Array = []      # [{n: Node3D, mats: [], vie}] afterimages
+var _t_pas := 0.0              # accumulateur distance des foulées
+var _t_fant := 0.0             # cadence des afterimages de dash
+var _t_pds_dash := 0.0         # cadence des foulées de dash
+
 var _phase := 0.0              # phase du cycle de course (distance)
 var _w_run := 0.0              # poids pose course (0 idle → 1 course)
 var _w_air := 0.0              # poids pose aérienne
 var _w_dash := 0.0             # poids pose dash
 var _air_t := 0.0              # temps continu en l'air (hystérésis)
 var _t_land := 0.0             # timer absorption d'atterrissage
+var _etait_sol := true         # détection de franchissement du sol
+var _etait_dash := false       # détection de début de dash
 var _ang := {}                 # angles courants lissés (cle → float)
 var _tps := 0.0                # horloge locale (motion secondaire)
 
@@ -70,6 +89,8 @@ func construire(joueur_2d: Node2D) -> void:
 	_hanche = _os(_racine, Vector3(0.0, Y_HANCHE, 0.0), "Hanche")
 	_torse_p = _os(_hanche, Vector3.ZERO, "TorseP")
 	_construire_pieces()
+	_creer_ombre()
+	_creer_poussiere()
 	_maj_position()
 
 func _os(parent: Node3D, pos: Vector3, nom: String) -> Node3D:
@@ -101,6 +122,25 @@ func _piece(parent: Node3D, chemin: String, hauteur_u: float,
 	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	s.position = offset
 	parent.add_child(s)
+	_pieces.append({"s": s, "col": mat.albedo_color})
+
+func _piece_tissu(parent: Node3D, chemin: String, hauteur_u: float,
+		offset: Vector3, teinte: float, sens: float) -> ShaderMaterial:
+	var tex: Texture2D = load(CUT + chemin)
+	var s := Sprite3D.new()
+	s.texture = tex
+	s.pixel_size = hauteur_u / float(tex.get_height())
+	var mat := ShaderMaterial.new()
+	mat.shader = TISSU
+	mat.set_shader_parameter("tex_albedo", tex)
+	mat.set_shader_parameter("teinte", Color(teinte, teinte, teinte))
+	mat.set_shader_parameter("sens", sens)
+	s.material_override = mat
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	s.position = offset
+	parent.add_child(s)
+	_pieces.append({"s": s, "col": Color(teinte, teinte, teinte, 1.0)})
+	return mat
 
 func _construire_pieces() -> void:
 	# Jambes (pivot hanche, sprite pend en dessous) — jambe_b arrière
@@ -111,9 +151,13 @@ func _construire_pieces() -> void:
 	_piece(_jambe_ar, "jambe_b.png", H_JAMBE, Vector3(0.0, -H_JAMBE * 0.5, 0.0), 0.80)
 	_jambe_av = _os(_hanche, Vector3(0.05, 0.0, 0.04), "JambeAv")
 	_piece(_jambe_av, "jambe_a.png", H_JAMBE, Vector3(0.0, -H_JAMBE * 0.5, 0.0), 1.0)
-	# Cape derrière tout (z négatif), ourlet traîne sous les genoux.
+	# Cape derrière tout (z négatif), ourlet traîne sous les genoux —
+	# shader tissu : ripple croissant vers l'ourlet.
 	_cape_p = _os(_torse_p, Vector3(-0.11, 0.66, -0.12), "CapeP")
-	_piece(_cape_p, "cape.png", H_CAPE, Vector3(0.0, -H_CAPE * 0.5, 0.0), 0.94)
+	_mat_cape = _piece_tissu(_cape_p, "cape.png", H_CAPE,
+		Vector3(0.0, -H_CAPE * 0.5, 0.0), 0.94, 0.0)
+	_mat_cape.set_shader_parameter("freq", 5.0)
+	_mat_cape.set_shader_parameter("vitesse", 2.6)
 	# Bras arrière (derrière le torse) puis bras avant.
 	_bras_ar = _os(_torse_p, Vector3(-0.02, Y_EPAULE, -0.05), "BrasAr")
 	_piece(_bras_ar, "bras_b.png", H_BRAS, Vector3(0.0, -H_BRAS * 0.5, 0.0), 0.84)
@@ -128,9 +172,13 @@ func _construire_pieces() -> void:
 	_tete_p = _os(_torse_p, Vector3(0.03, Y_COU, 0.09), "TeteP")
 	# Chevauchement profond sur le col : masque la couture cou/torse.
 	_piece(_tete_p, "tete.png", H_TETE, Vector3(0.0, H_TETE * 0.38, 0.0), 1.0)
-	# Écharpe au cou, dérive vers l'arrière (−x, l'art traîne à gauche).
+	# Écharpe au cou, dérive vers l'arrière (−x, l'art traîne à gauche)
+	# — shader tissu : ripple de la queue vers le nœud.
 	_echarpe_p = _os(_torse_p, Vector3(-0.04, Y_COU + 0.03, 0.12), "EcharpeP")
-	_piece(_echarpe_p, "echarpe_a.png", H_ECHARPE, Vector3(-0.24, 0.02, 0.0), 1.0)
+	_mat_echarpe = _piece_tissu(_echarpe_p, "echarpe_a.png", H_ECHARPE,
+		Vector3(-0.24, 0.02, 0.0), 1.0, 1.0)
+	_mat_echarpe.set_shader_parameter("freq", 7.0)
+	_mat_echarpe.set_shader_parameter("vitesse", 4.0)
 
 func _maj_position() -> void:
 	if _j == null:
@@ -141,6 +189,265 @@ func _maj_position() -> void:
 		0.6)
 
 # ============================================================
+# Ombre de contact : ellipse douce sous les pieds, cherche le
+# solide le plus haut sous le joueur (comme une vraie lumière
+# au-dessus) — ancre le personnage au sol en 2.5D.
+# ============================================================
+
+func _creer_ombre() -> void:
+	_ombre = Sprite3D.new()
+	_ombre.name = "Ombre"
+	_ombre.texture = TEX3DScript.halo(48, 0.95)
+	_ombre.pixel_size = 0.02
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = _ombre.texture
+	mat.albedo_color = Color(0.08, 0.05, 0.12, 0.30)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	_ombre.material_override = mat
+	_ombre.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ombre.scale = Vector3(1.5, 0.45, 1.0)
+	_ombre.position = Vector3(0.0, -999.0, 0.5)
+	add_child(_ombre)
+
+func _maj_ombre() -> void:
+	if _j == null or _j.mort:
+		_ombre.visible = false
+		return
+	var cx: float = _racine.position.x
+	var pied_y: float = _racine.position.y
+	var sol_y := -999.0
+	for s in _j.solides:
+		var r: Rect2 = s["r"]
+		var x0: float = float(r.position.x) / PXU
+		var x1: float = float(r.position.x + r.size.x) / PXU
+		if cx < x0 - 0.25 or cx > x1 + 0.25:
+			continue
+		var top: float = -float(r.position.y) / PXU   # y monde du cap
+		if top <= pied_y + 0.06 and top > sol_y:
+			sol_y = top
+	if sol_y < -900.0:
+		_ombre.visible = false
+		return
+	var h: float = clampf(pied_y - sol_y, 0.0, 3.0)
+	var k: float = 1.0 - h / 3.0
+	_ombre.visible = true
+	_ombre.position = Vector3(cx, sol_y + 0.05, 0.5)
+	var w: float = 1.5 - h * 0.25
+	_ombre.scale = Vector3(w, w * 0.30, 1.0)
+	(_ombre.material_override as StandardMaterial3D).albedo_color = \
+		Color(0.08, 0.05, 0.12, 0.30 * k)
+
+# ============================================================
+# Poussière (portée du rig voxel) : MultiMesh 64 quads halo,
+# modes atterrissage / onde / foulée / étincelles de dash.
+# ============================================================
+
+func _creer_poussiere() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = TEX3DScript.halo(32, 0.8)
+	mat.albedo_color = Color(1.0, 1.0, 1.0, 0.5)
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = quad
+	mm.instance_count = 64
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Poussiere3D"
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	_mm_pds = mm
+	var nul := Transform3D(Basis(), Vector3(0.0, -9999.0, 0.0))
+	for i in 64:
+		mm.set_instance_transform(i, nul)
+		mm.set_instance_color(i, Color(1.0, 1.0, 1.0, 0.0))
+
+func _pousser(x: float, y: float, n: int, force: float,
+		mode: String = "generique") -> void:
+	for i in n:
+		if _pds.size() >= 64:
+			_pds.remove_at(0)
+		var d := {"x": x, "y": y, "vie": 0.0, "rot": 0.0, "elong": 1.0,
+			"sc": 0.25, "col": Color("#d9b48c")}
+		match mode:
+			"atterrissage":
+				d["x"] = float(d["x"]) + randf_range(-0.35, 0.35)
+				d["vx"] = randf_range(-1.1, 1.1) * force
+				d["vy"] = randf_range(0.25, 0.9) * force
+				d["duree"] = 0.40 + randf() * 0.30
+				d["sc"] = 0.20 + randf() * 0.30
+				if i % 3 == 0:
+					d["sc"] *= 0.5          # micro-fragment
+				d["col"] = Color("#b98f66")
+			"ondée":
+				d["x"] = float(d["x"]) + randf_range(-0.2, 0.2)
+				d["vx"] = (0.9 + randf() * 0.9) * force \
+					* (1.0 if randf() > 0.5 else -1.0)
+				d["vy"] = randf_range(0.08, 0.22) * force
+				d["duree"] = 0.35 + randf() * 0.20
+				d["sc"] = 0.16 + randf() * 0.12
+				d["elong"] = randf_range(2.0, 3.2)
+				d["rot"] = 0.0
+				d["col"] = Color("#c9a077")
+			"foulée":
+				d["x"] = float(d["x"]) + randf_range(-0.1, 0.1)
+				d["vx"] = -float(_j.face) * randf_range(0.35, 0.9) * force \
+					+ randf_range(-0.15, 0.15)
+				d["vy"] = randf_range(0.15, 0.5) * force
+				d["duree"] = 0.35 + randf() * 0.25
+				d["sc"] = 0.14 + randf() * 0.20
+			_:
+				d["x"] = float(d["x"]) + randf_range(-0.2, 0.2)
+				d["vx"] = randf_range(-0.6, 0.6) * force
+				d["vy"] = randf_range(0.2, 0.8) * force
+				d["duree"] = 0.45 + randf() * 0.30
+				d["sc"] = 0.25 + randf() * 0.20
+		d["y"] = float(d["y"]) + randf_range(0.0, 0.15)
+		var c: Color = d["col"]
+		d["col"] = Color(c.r * randf_range(0.85, 1.10),
+			c.g * randf_range(0.85, 1.05), c.b * randf_range(0.80, 1.00))
+		_pds.append(d)
+
+func _pousser_dash(x: float, y: float) -> void:
+	# étincelles directionnelles selon le vecteur de dash
+	for i in 12:
+		if _pds.size() >= 64:
+			_pds.remove_at(0)
+		var sp := randf_range(1.6, 3.2)
+		var vx := -float(_j.dash_dx) * sp + randf_range(-0.3, 0.3)
+		var vy := -float(_j.dash_dy) * sp + randf_range(-0.2, 0.5)
+		_pds.append({
+			"x": x + randf_range(-0.15, 0.15),
+			"y": y + randf_range(0.2, 1.4),
+			"vx": vx, "vy": vy, "vie": 0.0,
+			"duree": 0.30 + randf() * 0.25,
+			"sc": 0.10 + randf() * 0.16,
+			"col": Color("#cfe8ff"),
+			"elong": 2.6,
+			"rot": atan2(vy, vx),
+		})
+	# bandes de vent : filaments bleutés qui traînent derrière Jacques
+	var dirx := -float(_j.dash_dx)
+	var diry := -float(_j.dash_dy)
+	for bi in 5:
+		if _pds.size() >= 64:
+			_pds.remove_at(0)
+		var off := 0.25 + float(bi) * 0.22 + randf_range(0.0, 0.12)
+		var svx := dirx * (0.5 + randf() * 0.3)
+		var svy := diry * (0.5 + randf() * 0.3) + 0.06
+		_pds.append({
+			"x": x + dirx * off,
+			"y": y + 0.5 + randf_range(-0.30, 0.55),
+			"vx": svx, "vy": svy, "vie": 0.0,
+			"duree": 0.22 + randf() * 0.18,
+			"sc": 0.045 + randf() * 0.035,
+			"col": Color(0.85, 0.95, 1.0), "a0": 0.30,
+			"elong": 4.0 + randf() * 3.0,
+			"rot": atan2(svy, svx),
+		})
+
+func _maj_poussiere(delta: float) -> void:
+	var nul := Transform3D(Basis(), Vector3(0.0, -9999.0, 0.0))
+	var i := 0
+	while i < 64:
+		if i < _pds.size():
+			var d: Dictionary = _pds[i]
+			d["vie"] = float(d["vie"]) + delta
+			var t: float = float(d["vie"]) / float(d["duree"])
+			if t >= 1.0:
+				_pds.remove_at(i)
+				_mm_pds.set_instance_transform(i, nul)
+				continue
+			d["x"] = float(d["x"]) + float(d["vx"]) * delta
+			d["y"] = float(d["y"]) + float(d["vy"]) * delta
+			d["vx"] = float(d["vx"]) * (1.0 - 2.0 * delta)
+			d["vy"] = float(d["vy"]) * (1.0 - 2.0 * delta)
+			var sc := float(d["sc"]) * (0.6 + t * 1.6)
+			var a := (1.0 - t) * (1.0 - t) * float(d.get("a0", 0.55))
+			var bas := Basis(Vector3(0.0, 0.0, 1.0), float(d["rot"]))
+			var tr := Transform3D(bas, Vector3(float(d["x"]), float(d["y"]), 0.3))
+			_mm_pds.set_instance_transform(i,
+				tr.scaled_local(Vector3(sc * float(d["elong"]), sc, 1.0)))
+			var c: Color = d["col"]
+			c.a = a
+			_mm_pds.set_instance_color(i, c)
+		else:
+			_mm_pds.set_instance_transform(i, nul)
+		i += 1
+
+# ============================================================
+# Afterimages de dash : copies fantômes du rig (duplicate de la
+# sous-arborescence, matériaux unshaded bleutés) qui se figent et
+# se dissolvent — traînée de vitesse lisible.
+# ============================================================
+
+func _pose_fantome() -> void:
+	if _fantomes.size() > 5:
+		var vieux: Dictionary = _fantomes[0]
+		(vieux["n"] as Node3D).queue_free()
+		_fantomes.remove_at(0)
+	var g := _racine.duplicate()
+	g.name = "Fantome"
+	add_child(g)
+	var mats: Array = []
+	for s in g.find_children("*", "Sprite3D"):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_texture = s.texture
+		m.albedo_color = Color(0.72, 0.84, 1.0, 0.35)
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+		s.material_override = m
+		mats.append(m)
+	_fantomes.append({"n": g, "mats": mats, "vie": 0.0})
+
+func _maj_fantomes(delta: float) -> void:
+	var i := _fantomes.size() - 1
+	while i >= 0:
+		var f: Dictionary = _fantomes[i]
+		f["vie"] = float(f["vie"]) + delta
+		var t: float = float(f["vie"]) / 0.30
+		if t >= 1.0:
+			(f["n"] as Node3D).queue_free()
+			_fantomes.remove_at(i)
+		else:
+			var a: float = 0.35 * (1.0 - t)
+			for m in f["mats"]:
+				(m as StandardMaterial3D).albedo_color.a = a
+		i -= 1
+
+func _effacer_fantomes() -> void:
+	for f in _fantomes:
+		(f["n"] as Node3D).queue_free()
+	_fantomes.clear()
+
+# ============================================================
+# Fondu de mort (alpha sur toutes les pièces, shader compris).
+# ============================================================
+
+func _appliquer_alpha(a: float) -> void:
+	for p in _pieces:
+		var s: Sprite3D = p["s"]
+		var mat = s.material_override
+		if mat is ShaderMaterial:
+			(mat as ShaderMaterial).set_shader_parameter("fondu", a)
+		else:
+			var c: Color = p["col"]
+			c.a = a
+			(mat as StandardMaterial3D).albedo_color = c
+
+# ============================================================
 # Miroir : appelé chaque frame par niveau_3d.gd
 # ============================================================
 
@@ -148,9 +455,21 @@ func miroir(delta: float) -> void:
 	if _j == null:
 		return
 	_tps += delta
+
+	# ---- mort : rotation + flottement + fondu, puis masqué ----
 	if _j.mort:
-		_racine.visible = false
+		var t: float = clampf(float(_j.mort_t) / 0.7, 0.0, 1.0)
+		_racine.visible = false if t >= 1.0 else true
+		_racine.rotation.z += delta * 6.0
+		_racine.position.y += delta * 1.5 * t
+		_appliquer_alpha(1.0 - t)
+		_ombre.visible = false
+		_effacer_fantomes()
+		_maj_poussiere(delta)
 		return
+	_appliquer_alpha(1.0)
+	_racine.rotation.z = 0.0
+
 	_racine.visible = true
 	_maj_position()
 
@@ -166,7 +485,47 @@ func miroir(delta: float) -> void:
 	var sq_y: float = clampf(float(_j.squash_y), 0.6, 1.4)
 	_racine.scale = Vector3(float(_j.face) * sq_x, sq_y, 1.0)
 
-	# Hystérésis aérienne (éviter le clignotement au sol organique).
+	# ---- déclencheurs de poussière / afterimages ----
+	var cx: float = _racine.position.x
+	var pied: float = _racine.position.y
+	var franchit_sol: bool = bool(_j.au_sol) and not _etait_sol
+	if franchit_sol and _air_t > 0.05:
+		# atterrissage franc : nuage + onde de sol
+		_pousser(cx, pied, 12, 2.1, "atterrissage")
+		_pousser(cx, pied, 4, 1.6, "ondée")
+	elif franchit_sol and vy < 0.0:
+		_pousser(cx, pied, 3, 1.1, "generique")   # décollage
+	_etait_sol = bool(_j.au_sol)
+	if en_course:
+		_t_pas += absf(vx) * delta
+		if _t_pas > 55.0:
+			_t_pas = 0.0
+			_pousser(cx - float(_j.face) * 0.2, pied, 3, 1.0, "foulée")
+	else:
+		_t_pas = 0.0
+	if dash and not _etait_dash:
+		_pousser_dash(cx, pied)
+		_t_fant = 0.0
+	_etait_dash = dash
+	if dash:
+		_t_fant -= delta
+		if _t_fant <= 0.0:
+			_t_fant = 0.07
+			_pose_fantome()
+		_t_pds_dash -= delta
+		if _t_pds_dash <= 0.0:
+			_t_pds_dash = 0.06
+			_pousser(cx - float(_j.dash_dx) * 0.4, pied, 1, 1.2, "foulée")
+	_maj_fantomes(delta)
+
+	# ---- tissu : amplitude du ripple proportionnelle à la vitesse ----
+	var vrel: float = clampf(absf(vx) / 265.0, 0.0, 1.0)
+	_mat_cape.set_shader_parameter("amp", 0.02 + vrel * 0.05
+		+ (0.06 if not en_air else 0.0))
+	_mat_echarpe.set_shader_parameter("amp", 0.025 + vrel * 0.085
+		+ (0.08 if dash else 0.0))
+
+	# ---- hystérésis aérienne (éviter le clignotement au sol organique) ----
 	if en_air:
 		_air_t += delta
 	else:
@@ -176,7 +535,7 @@ func miroir(delta: float) -> void:
 	if _t_land > 0.0:
 		_t_land = maxf(0.0, _t_land - delta)
 
-	# Poids de poses lissés.
+	# ---- poids de poses lissés ----
 	_w_run = lerpf(_w_run, 1.0 if en_course else 0.0, 1.0 - exp(-10.0 * delta))
 	_w_air = lerpf(_w_air, 1.0 if _air_t > 0.08 else 0.0, 1.0 - exp(-12.0 * delta))
 	_w_dash = lerpf(_w_dash, 1.0 if dash else 0.0, 1.0 - exp(-20.0 * delta))
@@ -193,6 +552,8 @@ func miroir(delta: float) -> void:
 		_ang[cle] = lerpf(float(_ang.get(cle, v)), v, 1.0 - exp(-14.0 * delta))
 
 	_appliquer()
+	_maj_poussiere(delta)
+	_maj_ombre()
 
 func _poses(tps: float, vy: float) -> Dictionary:
 	var a: Dictionary = {}

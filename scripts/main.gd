@@ -38,6 +38,7 @@ var niveau_debug := ""      # --niveau=id : charger un niveau précis (captures 
 var ecran_debug := ""       # --ecran=… : ouvrir directement un écran du menu (captures)
 var test_bug_selection := false  # --test-bug-selection : rejoue « finir un niveau → menu → sélection » (diagnostic bug écran vide)
 var t_saut_demo := 0.0
+var t_dash_demo := 3.0        # démo : cadence du dash automatique (captures)
 var rendu_force := ""      # --rendu=2d|25d : force le mode de rendu (captures/tests)
 var zoom_debug := 0.0      # --zoom=N : divise la size caméra ortho (captures gros plan)
 var _mode_rendu := "2d"    # mode de rendu du nœud de niveau courant
@@ -501,6 +502,14 @@ func _physics_process(delta: float) -> void:
 			Entrees.debug_enfonce["saut"] = true
 		else:
 			Entrees.debug_enfonce["saut"] = false
+		# dash périodique au sol (captures des effets de dash)
+		t_dash_demo -= delta
+		if t_dash_demo <= 0.0:
+			if j.au_sol and absf(j.vx) > 120.0:
+				Entrees.appuyer_demo("dash")
+				t_dash_demo = 2.5
+			else:
+				t_dash_demo = 0.3   # réessaie bientôt
 
 func _process(delta: float) -> void:
 	if capture_chemin != "":
