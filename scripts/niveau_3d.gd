@@ -399,6 +399,89 @@ func _creer_ambiance(theme: Dictionary) -> void:
 	rim.light_energy = 0.4
 	rim.shadow_enabled = false
 	_monde.add_child(rim)
+	# DÉCOR SKY PROCÉDURAL : halo d'astre + lueur d'horizon + étoiles
+	# (themes sombres). Sans eux le ciel procédural n'était qu'un dégradé
+	# plat lavé par la brume — aucun point focal, aucun « triple A ».
+	if not _fond_hd:
+		_creer_ciel_proc(theme)
+
+# ---- ciel procédural : halo d'astre, lueur d'horizon, étoiles ----
+# Trois éléments verrouillés écran (z ≤ -59, derrière TOUS les plans :
+# quads Loin/Pres à -60/-30, collines -48/-25/-14) — coût nul, aucun
+# impact sur le tri de profondeur du plan de jeu. Miroir DA du fond HD
+# d'Aube : un astre avec son halo, un horizon qui respire, un ciel qui
+# a des étoiles la nuit.
+
+func _creer_ciel_proc(theme: Dictionary) -> void:
+	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
+	var col_astre: Color = Utl.hc(theme.get("soleil",
+		theme.get("lum", "#ffd9a0")))
+	var tex_halo := Tex3DScript.halo(64, 0.95)
+	# --- halo d'astre : palier supérieur droit, verrouillé écran ---
+	var s := Sprite3D.new()
+	s.name = "HaloAstre"
+	s.texture = tex_halo
+	s.pixel_size = 0.42  # ~25 u de diamètre : halo large et doux
+	s.material_override = _mat_unshade(tex_halo,
+		Color(col_astre.r, col_astre.g, col_astre.b, 0.40))
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	s.position.z = -59.0
+	_monde.add_child(s)
+	_parallaxe.append({"node": s, "facteur": 0.0, "ecran": true,
+		"demi": 15.0, "dy": 15.0, "verrou": false})
+	# --- lueur d'horizon : halo étiré à la ligne des crêtes ---
+	var s2 := Sprite3D.new()
+	s2.name = "LueurHorizon"
+	s2.texture = Tex3DScript.halo(64, 1.0)
+	s2.pixel_size = 0.42
+	s2.scale = Vector3(4.0, 0.7, 1.0)
+	var col_lueur: Color = Utl.melanger(Utl.hc(ciel[2]), col_astre, 0.35)
+	s2.material_override = _mat_unshade(s2.texture,
+		Color(col_lueur.r, col_lueur.g, col_lueur.b, 0.22))
+	s2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	s2.position.z = -59.2
+	_monde.add_child(s2)
+	_parallaxe.append({"node": s2, "facteur": 0.0, "ecran": true,
+		"demi": 0.0, "dy": -7.0, "verrou": false})
+	# --- étoiles : thèmes « etoiles » ou ciel sombre ---
+	var particules := String(theme.get("particules", ""))
+	var c0: Color = Utl.hc(ciel[0])
+	if particules != "etoiles" and c0.get_luminance() > 0.16:
+		return
+	var racine := Node3D.new()
+	racine.name = "Etoiles"
+	racine.position.z = -59.4
+	_monde.add_child(racine)
+	var q := QuadMesh.new()
+	q.size = Vector2(1.0, 1.0)
+	var mat := _mat_unshade(Tex3DScript.halo(32, 0.3),
+		Color(0.91, 0.94, 1.0, 1.0))
+	mat.vertex_color_use_as_albedo = true
+	var nb := 90
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = q
+	mm.instance_count = nb
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "EtoilesMM"
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	racine.add_child(mi)
+	for i in nb:
+		var g := float(i) * 7.31
+		var x := -95.0 + Utl.hachoir(g) * 190.0
+		var yy := 1.0 + Utl.hachoir(g + 1.1) * 34.0
+		var sc := 0.16 + Utl.hachoir(g + 2.3) * 0.34
+		var a := 0.20 + Utl.hachoir(g + 3.7) * 0.70
+		mm.set_instance_transform(i,
+			Transform3D(Basis(), Vector3(x, yy, 0.0))
+			.scaled_local(Vector3(sc, sc, 1.0)))
+		mm.set_instance_color(i, Color(1.0, 1.0, 1.0, a))
+	# même parallaxe que la couche Loin (facteur 0,92) : les étoiles
+	# restent collées au fond céleste
+	_parallaxe.append({"node": racine, "facteur": 0.92, "ecran": false})
 
 # ---- parallaxe : grands plans dégradés à Z négatif ----
 
@@ -981,6 +1064,13 @@ func _creer_collines(theme: Dictionary) -> void:
 		Utl.melanger(loin, Utl.hc(ciel[2]), 0.4), 0.88, -48.0)
 	_colline("CollinePres", lw, -24.0, 4.5 * amp_mul, 9.3,
 		Utl.assombrir(pres, 0.25), 0.78, -25.0)
+	# PLAN INTERMÉDIAIRE « proche arrière-plan » : une troisième crête
+	# plus sombre et plus proche (z=-14, devant CollinePres) — la
+	# profondeur se lit en trois strates (loin/moyen/proche) au lieu de
+	# deux bandes plates, et le plan intermédiaire reste net sous la
+	# brume de profondeur (à -25/-48 les crêtes se lavaient au même ton).
+	_colline("CollineMid", lw, -19.0, 5.0 * amp_mul, 5.7,
+		Utl.assombrir(pres, 0.42), 0.66, -14.0)
 
 func _vn1d(x: float, g: int) -> float:
 	# bruit de valeur 1D lissé smoothstep
@@ -1013,12 +1103,26 @@ func _colline(nom: String, lw: float, base_y: float, amp: float,
 	box.size = Vector3(pas, 1.0, 1.0)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
 	mm.mesh = box
 	mm.instance_count = n
+	# DÉCOR COLLINES : dégradé vertical par pilier (arête éclairée → base
+	# sombre) + variation de ton par pilier — les colonnes ne sont plus
+	# des silhouettes plates d'une seule couleur. Stops concentres en
+	# haut : la lumière rasant ne frappe que les ~20 premières unités
+	# sous la crête, le reste plonge dans l'ombre de la montagne.
+	var tex_g := Tex3DScript.degrade_vertical(128, [
+		Utl.clairer(col, 0.32),
+		Utl.melanger(col, Utl.clairer(col, 0.32), 0.30),
+		col,
+		Utl.assombrir(col, 0.16),
+		Utl.assombrir(col, 0.38)])
 	var mi := MultiMeshInstance3D.new()
 	mi.name = nom
 	mi.multimesh = mm
-	mi.material_override = _mat_unshade(null, col)
+	var mat_g := _mat_unshade(tex_g, Color.WHITE)
+	mat_g.vertex_color_use_as_albedo = true
+	mi.material_override = mat_g
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Vector3(0.0, 0.0, z)
 	_monde.add_child(mi)
@@ -1029,6 +1133,9 @@ func _colline(nom: String, lw: float, base_y: float, amp: float,
 		var bot := base_y - 80.0
 		var tr := Transform3D(Basis(), Vector3(x, (top + bot) * 0.5, 0.0))
 		mm.set_instance_transform(i, tr.scaled_local(Vector3(1.0, top - bot, 1.0)))
+		# variation de ton par pilier : casse la régularité de la bande
+		var v := 0.86 + Utl.hachoir(x * 0.73 + s * 3.1) * 0.24
+		mm.set_instance_color(i, Color(v, v, v, 1.0))
 	_parallaxe.append({"node": mi, "facteur": facteur})
 
 # ---- terrains : chaque solide Rect2 → boîte 3D + liseré supérieur ----
@@ -1136,6 +1243,101 @@ func _creer_terrains(theme: Dictionary) -> void:
 	# ligne d'arête peinte : remplace les marches par Rect2 du 2D
 	_creer_lisere(racine, mat_bord)
 	_creer_props(racine, mat_org, mat_corps, liserets)
+	# détail de surface des masses : strates, fissures, éclats — le
+	# « plat » des gros blocs venait de leur couleur uniforme ; le détail
+	# ancré au monde (comme la tuile de strates de la paroi Éveil) casse
+	# la platitude sans toucher au maillage ni au gameplay.
+	_det_terrain(racine, theme)
+
+# ---- Détail alpha des masses rocheuses (strates + fissures + éclats) ----
+# Miroir 2.5D du détail « paroi peinte » de falaise.gd appliqué aux
+# plateformes : bandes de strates horizontales sombres (α 0,05-0,11),
+# coulures de fissures verticales (α 0,10) et taches claires rasantes
+# sous la crête (lum α 0,05). Un SEUL mesh alpha pour tout le niveau,
+# à z=+0,04 (devant la roche z=0, derrière le liseré z=0,12 et le
+# joueur z=0,6) — inset 0,35 u des bords pour ne jamais dépasser de la
+# silhouette jittée.
+
+func _det_terrain(racine: Node3D, theme: Dictionary) -> void:
+	var prof := Utl.hc(theme.get("prof", "#160a18"))
+	var lum := Utl.hc(theme.get("lum", "#ffd9a0"))
+	var zt := 0.04
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for s in _cerveau.solides:
+		var r: Rect2 = s["r"]
+		if bool(s.get("glace", false)):
+			continue
+		var x0 := r.position.x / PXU + 0.35
+		var x1 := r.end.x / PXU - 0.35
+		var yt := -r.position.y / PXU - 0.55
+		var yb := -r.end.y / PXU
+		if x1 - x0 < 1.0 or yt - yb < 0.8:
+			continue
+		var g0 := r.position.x * 0.37 + r.position.y * 0.113
+		# --- strates horizontales : espacement bruité 0,9-1,7 u ---
+		var yy := yt - 0.5
+		var j := 0
+		while yy > yb + 0.3:
+			var w1 := 0.05 + Utl.hachoir(g0 + j * 3.1) * 0.06
+			var c1 := Color(prof.r, prof.g, prof.b, w1)
+			var ya := yy + (Utl.hachoir(g0 + j * 5.9) - 0.5) * 0.3
+			var ybb := ya - 0.2 - Utl.hachoir(j * 7.7 + g0) * 0.35
+			var t1 := 0.06 + Utl.hachoir(j * 2.3) * 0.05
+			# bande horizontale : quad incliné (2 triangles), épaisseur t1
+			st.set_color(c1)
+			st.add_vertex(Vector3(x0, ya + t1, zt))
+			st.set_color(c1)
+			st.add_vertex(Vector3(x0, ya - t1, zt))
+			st.set_color(c1)
+			st.add_vertex(Vector3(x1, ybb + t1, zt))
+			st.set_color(c1)
+			st.add_vertex(Vector3(x0, ya + t1, zt))
+			st.set_color(c1)
+			st.add_vertex(Vector3(x1, ybb + t1, zt))
+			st.set_color(c1)
+			st.add_vertex(Vector3(x1, ybb - t1, zt))
+			yy -= 0.9 + Utl.hachoir(g0 + j * 1.7) * 0.8
+			j += 1
+		# --- fissures verticales : coulures sombres courtes ---
+		var ncr := maxi(1, int((x1 - x0) / 6.0))
+		for k2 in ncr:
+			var g := g0 * 1.9 + k2 * 5.7
+			if Utl.hachoir(g + 0.9) < 0.45:
+				continue
+			var cx2 := lerpf(x0 + 0.5, x1 - 0.5, Utl.hachoir(g))
+			var cy2 := yt - 0.6 - Utl.hachoir(g + 1.7) \
+				* maxf(yt - yb - 1.5, 0.5)
+			var lg2 := 0.8 + Utl.hachoir(g + 2.9) * 2.2
+			var cc := Color(prof.r, prof.g, prof.b, 0.10)
+			_quad_seg(st, zt,
+				Vector2(cx2, cy2),
+				Vector2(cx2 + (Utl.hachoir(g + 4.1) - 0.5) * 0.6,
+					cy2 - lg2),
+				0.05 + Utl.hachoir(g + 5.5) * 0.05, cc)
+		# --- éclats clairs rasants sous la crête (lumière rasant) ---
+		var nl := maxi(2, int((x1 - x0) / 4.0))
+		var cl := Color(lum.r, lum.g, lum.b, 0.05)
+		for k3 in nl:
+			var g3 := g0 * 1.3 + k3 * 3.3
+			if Utl.hachoir(g3 + 1.3) < 0.5:
+				continue
+			var lx := lerpf(x0, x1, Utl.hachoir(g3))
+			var ly := yt - 0.7 - Utl.hachoir(g3 + 2.1) * 2.4
+			_quad_seg(st, zt + 0.01,
+				Vector2(lx - 0.6, ly), Vector2(lx + 0.6, ly - 0.14),
+				0.05, cl)
+	var mi := MeshInstance3D.new()
+	mi.name = "DetailTerrain3D"
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	racine.add_child(mi)
 
 
 # ---- lot décor « récents » (refonte DA déc. 2026) ----
