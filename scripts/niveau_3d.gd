@@ -474,22 +474,11 @@ func _creer_parallaxe(theme: Dictionary) -> void:
 			mat_r.set_shader_parameter("albedo_tex", r_loin)
 			_ajoute_sprite_da("ReliefLoin", r_loin, w / 2400.0,
 				-50.0, 0.12, 48.0 * 0.12 - 48.0 + w * 0.5, false, -11.7, mat_r)
-		# BRANCHE PREMIER PLAN (miroir fond.gd : layer 2, facteur 0,42,
-		# base écran (−170,−250) px, alpha 0,92) — absente en 2.5D : le
-		# 2D encadrait la scène d'une branche sombre en avant-plan, le
-		# 2.5D non (demande utilisateur : couches proche/loin/avant-plan).
-		# z = 2,5 : devant le plan de jeu (0,6) — le joueur passe derrière.
-		var tex_avant := _charger_couche_da(String(
-			theme.get("images", {}).get("premier_plan", "")))
-		if tex_avant != null:
-			var w_av := float(tex_avant.get_width()) / PXU
-			var h_av := float(tex_avant.get_height()) / PXU
-			# ancre 2D top-left (−170,−250) px, défilement ×0,42 :
-			# centre monde x = cx·(1−f) + 23,3 + w/2 ; y verrou écran
-			# (haut à +25 u au-dessus du bord haut) → dy = 79 − h/2.
-			_ajoute_sprite_da("BrancheAvant", tex_avant, 0.1, 2.5, 0.42,
-				23.3 + w_av * 0.5, false, 79.0 - h_av * 0.5,
-				_mat_unshade(tex_avant, Color(1.0, 1.0, 1.0, 0.92)))
+		# BRANCHE PREMIER PLAN : SUPPRIMÉE du 2.5D (jugée inesthétique en
+		# plein écran par l'utilisateur — en 2D elle encadrait discrètement
+		# le coin d'écran, en 2.5D z=2,5 elle domine l'image). Le avant-plan
+		# 2.5D viendra d'éléments 3D discrets (feuillages), pas de cette
+		# image peinte.
 		# milieu/proche : hors cadre en 2D (dy 700 px, occlusion
 		# falaise — voir fond.gd) ; idem en 2.5D pour reproduire fidèle-
 		# ment le fond de référence. Les charger en 2.5D empilait trois
