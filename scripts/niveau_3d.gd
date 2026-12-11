@@ -1264,6 +1264,22 @@ func _det_terrain(racine: Node3D, theme: Dictionary) -> void:
 	var zt := 0.04
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# mesh TEXTURÉ des strates (tuile monde, comme la paroi Éveil) +
+	# mesh UNI des fissures/éclats — deux meshes, deux matériaux.
+	var st_tex := SurfaceTool.new()
+	st_tex.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tex_strate: Texture2D = null
+	var chemin_tex := String(theme.get("sol_strates",
+		"res://assets/textures/roche_paroi_2048.png"))
+	if ResourceLoader.exists(chemin_tex):
+		tex_strate = load(chemin_tex) as Texture2D
+	var period := 2048.0
+	if tex_strate != null:
+		period = float(tex_strate.get_width())
+	# teinte par thème : la tuile garde sa matière, le ton suit la palette
+	var col_corps := Utl.hc(theme.get("corps", "#2a1a33"))
+	var tint := Utl.melanger(Utl.clairer(col_corps, 0.55),
+		Utl.clairer(prof, 0.45), 0.5)
 	for s in _cerveau.solides:
 		var r: Rect2 = s["r"]
 		if bool(s.get("glace", false)):
@@ -1275,28 +1291,44 @@ func _det_terrain(racine: Node3D, theme: Dictionary) -> void:
 		if x1 - x0 < 1.0 or yt - yb < 0.8:
 			continue
 		var g0 := r.position.x * 0.37 + r.position.y * 0.113
-		# --- strates horizontales : espacement bruité 0,9-1,7 u ---
+		var off := Utl.hachoir(g0) * period
+		# --- strates horizontales TEXTURÉES : espacement bruité ---
 		var yy := yt - 0.5
 		var j := 0
 		while yy > yb + 0.3:
-			var w1 := 0.05 + Utl.hachoir(g0 + j * 3.1) * 0.06
-			var c1 := Color(prof.r, prof.g, prof.b, w1)
+			var a1 := 0.14 + Utl.hachoir(g0 + j * 3.1) * 0.12
+			var c1 := Color(tint.r, tint.g, tint.b, a1)
 			var ya := yy + (Utl.hachoir(g0 + j * 5.9) - 0.5) * 0.3
-			var ybb := ya - 0.2 - Utl.hachoir(j * 7.7 + g0) * 0.35
-			var t1 := 0.06 + Utl.hachoir(j * 2.3) * 0.05
-			# bande horizontale : quad incliné (2 triangles), épaisseur t1
-			st.set_color(c1)
-			st.add_vertex(Vector3(x0, ya + t1, zt))
-			st.set_color(c1)
-			st.add_vertex(Vector3(x0, ya - t1, zt))
-			st.set_color(c1)
-			st.add_vertex(Vector3(x1, ybb + t1, zt))
-			st.set_color(c1)
-			st.add_vertex(Vector3(x0, ya + t1, zt))
-			st.set_color(c1)
-			st.add_vertex(Vector3(x1, ybb + t1, zt))
-			st.set_color(c1)
-			st.add_vertex(Vector3(x1, ybb - t1, zt))
+			var ybb := ya - 0.25 - Utl.hachoir(j * 7.7 + g0) * 0.4
+			var t1 := 0.10 + Utl.hachoir(j * 2.3) * 0.08
+			if tex_strate != null:
+				# quad UV monde linéaire (u = x·PXU/période + offset)
+				var pts_uv: Array = [
+					[Vector3(x0, ya + t1, zt), Vector2(x0, ya)],
+					[Vector3(x0, ya - t1, zt), Vector2(x0, ya)],
+					[Vector3(x1, ybb + t1, zt), Vector2(x1, ybb)],
+					[Vector3(x0, ya + t1, zt), Vector2(x0, ya)],
+					[Vector3(x1, ybb + t1, zt), Vector2(x1, ybb)],
+					[Vector3(x1, ybb - t1, zt), Vector2(x1, ybb)]]
+				for pv2 in pts_uv:
+					var p3: Vector3 = pv2[0]
+					st_tex.set_color(c1)
+					st_tex.set_uv(Vector2((p3.x * PXU + off) / period,
+						(-p3.y * PXU + off * 0.7) / period))
+					st_tex.add_vertex(p3)
+			else:
+				st.set_color(c1)
+				st.add_vertex(Vector3(x0, ya + t1, zt))
+				st.set_color(c1)
+				st.add_vertex(Vector3(x0, ya - t1, zt))
+				st.set_color(c1)
+				st.add_vertex(Vector3(x1, ybb + t1, zt))
+				st.set_color(c1)
+				st.add_vertex(Vector3(x0, ya + t1, zt))
+				st.set_color(c1)
+				st.add_vertex(Vector3(x1, ybb + t1, zt))
+				st.set_color(c1)
+				st.add_vertex(Vector3(x1, ybb - t1, zt))
 			yy -= 0.9 + Utl.hachoir(g0 + j * 1.7) * 0.8
 			j += 1
 		# --- fissures verticales : coulures sombres courtes ---
@@ -1338,6 +1370,19 @@ func _det_terrain(racine: Node3D, theme: Dictionary) -> void:
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	racine.add_child(mi)
+	if tex_strate != null:
+		var mit := MeshInstance3D.new()
+		mit.name = "StratesTerrain3D"
+		mit.mesh = st_tex.commit()
+		var matt := StandardMaterial3D.new()
+		matt.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		matt.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		matt.vertex_color_use_as_albedo = true
+		matt.albedo_texture = tex_strate
+		matt.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mit.material_override = matt
+		mit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		racine.add_child(mit)
 
 
 # ---- lot décor « récents » (refonte DA déc. 2026) ----
