@@ -142,8 +142,13 @@ const SHADER_RELIEF_3D := "
 shader_type spatial;
 uniform sampler2D albedo_tex : source_color;
 void fragment() {
-	vec4 c = texture(albedo_tex, UV);
-	float lum = mix(0.70, 1.10, UV.y);
+	// UV inset d'1 texel : le wrap d'échantillonnage en bord de quad
+	// tirait la couleur de la LIGNE opposée → fil d'1 px sombre sur les
+	// bords haut/gauche/droit des couches relief (vu sur vent, ascension
+	// décembre 2026 ; lignes alpha=0 → le clamp suffit).
+	vec2 uv = clamp(UV, vec2(0.001), vec2(0.999));
+	vec4 c = texture(albedo_tex, uv);
+	float lum = mix(0.70, 1.10, uv.y);
 	ALBEDO = c.rgb * lum;
 	ALPHA = c.a;
 }
@@ -492,80 +497,51 @@ func _creer_parallaxe(theme: Dictionary) -> void:
 	# horizontale 0.12 / 0.26 / 0.46). Projection orthographique : la
 	# profondeur ne change pas la taille des quads.
 	if _fond_hd:
+		# REFONTE DA 2026-12-11 : parallaxe HD PILOTÉE PAR LE THÈME —
+		# plus de chemin codé en dur « aube » (l'ancien bloc chargeait un
+		# relief_loin.png figé et ignorait images.milieu/milieu2). Le
+		# thème fournit images.ciel + jusqu'à trois silhouettes alpha
+		# images.loin / milieu / milieu2 (reliefs détourés 1024²), posées
+		# en quads pleine hauteur écran avec copies horizontales couvrant
+		# toute la dérive de parallaxe du niveau. Projection ortho : la
+		# profondeur ne change pas la taille des quads.
 		# Sprite3D : UV=texture entière garantie (mêmes repères que le
 		# Sprite2D du Fond 2D), pas de piège d'orientation QuadMesh.
-		# FIX 2026-12-11 (ter) « fonds du niveau 1 cassés en 2.5D » :
-		# le 2.5D affichait une AUTRE fenêtre du tableau que la référence
-		# 2D (fond.gd _construire_images) — ciel centré sans dy (bande
-		# d'or à ~89 % de l'écran au lieu de 62 %), crêtes entassées en
-		# bas (dy -243/-189/-162 px au lieu de 117/700/700) et occluses
-		# par le terrain → rendu incomparable, jugé « cassé ». Le
-		# cadrage 2D est désormais reproduit EXACTEMENT (mêmes formules,
-		# converties px→unités monde).
-		# Ciel HD : plein cadre écran verrouillé (z=-58) ; k =
-		# max(vw/W, vh/H)×1.55, point 75 % du tableau à 62 % de l'écran
-		# (horizontale centrée → demi=0, verrou écran).
-		var k_ciel := maxf(960.0 / float(_tex_ciel_hd.get_width()),
-			540.0 / float(_tex_ciel_hd.get_height())) * 1.55
-		var dy_ciel := 27.0 - (540.0 * 0.62
-			- float(_tex_ciel_hd.get_height()) * k_ciel * 0.25) / 10.0
+		var img: Dictionary = theme.get("images", {})
+		var W := float(_tex_ciel_hd.get_width())
+		var H := float(_tex_ciel_hd.get_height())
+		var k_ciel: float
+		var dy_ciel := 0.0
+		if String(img.get("cadrage", "couvert")) == "tableau":
+			# Framing « aube » : zoom 1.55 avec la bande d'or à ~62 % de
+			# l'écran (réplique exacte du cadrage du Fond 2D, validé par
+			# les captures eveil/dents de décembre 2026).
+			k_ciel = maxf(960.0 / W, 540.0 / H) * 1.55
+			dy_ciel = 27.0 - (540.0 * 0.62 - H * k_ciel * 0.25) / 10.0
+		else:
+			# Ciel générique (Qwen thèmes II–IV) : cover exact centré
+			# écran — 16:9 = aucun zoom, aucune bande manquante en bas.
+			k_ciel = maxf(960.0 / W, 540.0 / H)
 		_ajoute_sprite_da("CielHD", _tex_ciel_hd, k_ciel / 10.0, -58.0,
 			0.0, 0.0, true, dy_ciel)
-		var r_loin := _charger_couche_da("res://assets/fonds/aube/relief_loin.png")
-		# reliefs peints LOT 2 : 2400×540 = plein cadre écran (peinture
-		# OPAQUE dès ~30 % de hauteur — pas une silhouette sur fond
-		# transparent), verrouillés verticalement (dy), parallaxe
-		# horizontale comme le Fond 2D.
-		# FIX 2026-12-11 (bis) « fonds du niveau 1 cassés » : l'ancien
-		# demi=120 (demi-largeur) décalait chaque sprite de +120 u → au
-		# spawn 44 % gauche de l'écran montrait le ciel HD à la place de
-		# la peinture (la peinture est OPAQUE dès ~30 % de hauteur, pas
-		# une silhouette) — couture verticale dure qui GLISSAIT aux
-		# déplacements. ANCRE exacte du Fond 2D reproduite ici : le 2D
-		# (Sprite2D centered=false, base=ZERO) place le bord gauche de la
-		# peinture à l'écran en −origine.x·f (origine = bord gauche de la
-		# vue = (cx−48)·PXU px) → décalage écran du point monde X =
-		# (X − (cx−48))·PXU ; on veut ce décalage = −(cx−48)·PXU·f
-		# (ancre 2D) → X = (cx−48)·(1−f), soit centre monde =
-		# cx·(1−f) + 48·f − 48 + W/2. Le demi sans le « −48 » décalait
-		# la peinture de +48 u : sa couture verticale dure tombait en
-		# PLEIN CENTRE d'écran au spawn et glissait à chaque déplacement
-		# (« fonds qui scintillent et changent » en 2.5D).
-		# Le 2.5D affiche donc LA MÊME fenêtre du tableau que le 2D à
-		# chaque position (crête pâle au spawn, pas la zone solaire).
-		# pixel_size : échelle 2D conservée (0.1 = 2400 px → 240 u) ;
-		# n'augmente que si le niveau est assez large pour que la dérive
-		# (cx_max−48)·f dépasse la marge droite (W ≥ 48 + dérive + 4 u).
-		# descente écran des crêtes (en unités monde, y vers le haut →
-		# négatif) : 243/189/162 px = 24.3/18.9/16.2 u, comme le Fond 2D
+		# Couches de relief du thème, du plus lointain au plus proche
+		# (parallaxe 0.12 / 0.26 / 0.46 comme le Fond 2D).
+		var cx_min := 48.0
 		var cx_max := maxf(float(_cerveau.largeur) / PXU - 48.0, 48.0)
-		var ps_da := func(f: float) -> float:
-			return maxf(0.1, (48.0 + (cx_max - 48.0) * f + 4.0) / 2400.0)
-		# Crête lointaine (saumon) : dy 2D = 117 px (fenêtre visible au-
-		# dessus de la falaise) → dy_3d = −11.7 u (pleine hauteur, le
-		# centre écran = dy_px + 270 px → 27 − 38.7).
-		if r_loin != null:
-			var w: float = 2400.0 * ps_da.call(0.12)
-			# Assombrissement du relief (SHADER_RELIEF de fond.gd : lum
-			# 1.10 crête → 0.70 base) reproduit en shader spatial — sans
-			# lui la peinture paraissait une bande saumon crue et plate
-			# en 2.5D alors qu'en 2D elle est noyée dans la brume.
-			# UV.y quad 3D = 0 en BAS → mix inversé par rapport au 2D.
-			var mat_r := ShaderMaterial.new()
-			mat_r.shader = Shader.new()
-			mat_r.shader.code = SHADER_RELIEF_3D
-			mat_r.set_shader_parameter("albedo_tex", r_loin)
-			_ajoute_sprite_da("ReliefLoin", r_loin, w / 2400.0,
-				-50.0, 0.12, 48.0 * 0.12 - 48.0 + w * 0.5, false, -11.7, mat_r)
-		# BRANCHE PREMIER PLAN : SUPPRIMÉE du 2.5D (jugée inesthétique en
-		# plein écran par l'utilisateur — en 2D elle encadrait discrètement
-		# le coin d'écran, en 2.5D z=2,5 elle domine l'image). Le avant-plan
-		# 2.5D viendra d'éléments 3D discrets (feuillages), pas de cette
-		# image peinte.
-		# milieu/proche : hors cadre en 2D (dy 700 px, occlusion
-		# falaise — voir fond.gd) ; idem en 2.5D pour reproduire fidèle-
-		# ment le fond de référence. Les charger en 2.5D empilait trois
-		# bandes opaques en bas d'écran, derrière le terrain.
+		for c in [
+				# [clé, parallaxe, z, hauteur quad / écran] — hauteurs
+				# identiques au Fond 2D (_ajouter_relief vh×0.58/0.72/0.90)
+				["loin", 0.12, -50.0, 0.58],
+				["milieu", 0.26, -45.0, 0.72],
+				["milieu2", 0.46, -40.0, 0.90]]:
+			var tex_r := _charger_couche_da(
+				String(img.get(String(c[0]), "")))
+			if tex_r != null:
+				_ajoute_couche_silhouette(String(c[0]), tex_r,
+					float(c[1]), float(c[2]), float(c[3]), cx_min, cx_max)
+		# La branche premier plan peinte du Fond 2D n'est PAS reprise en
+		# 2.5D (jugée inesthétique en plein écran) ; le premier plan 2.5D
+		# viendra d'éléments 3D discrets (feuillages), pas d'une image.
 		return
 	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
 	var loin := Utl.hc(theme.get("loin", "#161236"))
@@ -616,6 +592,38 @@ func _ajoute_sprite_da(nom: String, tex: Texture2D, ps: float, z: float,
 	_monde.add_child(s)
 	_parallaxe.append({"node": s, "facteur": facteur, "ecran": not verrou,
 		"demi": demi, "dy": dy, "verrou": verrou})
+
+# Couche « silhouette alpha » du thème (relief détouré 1024², fond
+# transparent) : quad dont la hauteur fait h_frac de l'écran (54 u),
+# BAS ancré 2 u sous le bas d'écran (le contenu des détourages est
+# collé au bas de la toile), suivi vertical caméra (y = cy + dy, géré
+# par _maj_parallaxe en mode écran). h_frac reprend les hauteurs du
+# Fond 2D (_ajouter_relief : 0.58 / 0.72 / 0.90) — une silhouette
+# étirée à 100 % de l'écran voyait ses sommets collés au bord haut
+# (jugé « cassé » sur les captures eveil/ascension de décembre 2026).
+# N copies espacées de la largeur texture couvrent l'écran pendant
+# toute la dérive de parallaxe du niveau (cx de cx_min à cx_max),
+# centrées sur le milieu de cette dérive.
+# Shader d'atmosphère SHADER_RELIEF_3D : base assombrie (lum 0.70) →
+# sommet éclairci (1.10), comme la brume du Fond 2D — sans lui les
+# silhouettes peintes paraîtraient plates en 2.5D.
+func _ajoute_couche_silhouette(nom: String, tex: Texture2D, f: float,
+		z: float, h_frac: float, cx_min: float, cx_max: float) -> void:
+	var h_quad := 54.0 * h_frac
+	var ps := h_quad / float(tex.get_height())
+	var l_tex := float(tex.get_width()) * ps
+	var derive := (cx_max - cx_min) * f
+	var n := int(ceil((96.0 + derive) / l_tex)) + 1
+	var demi0 := -(cx_max + cx_min) * 0.5 * f
+	var mat := ShaderMaterial.new()
+	mat.shader = Shader.new()
+	mat.shader.code = SHADER_RELIEF_3D
+	mat.set_shader_parameter("albedo_tex", tex)
+	var dy := -29.0 + h_quad * 0.5   # bas de la texture 2 u sous l'écran
+	for i in n:
+		var demi := demi0 + (float(i) - float(n - 1) * 0.5) * l_tex
+		_ajoute_sprite_da("Relief_%s_%d" % [nom, i], tex, ps, z,
+			f, demi, false, dy, mat)
 
 # ---- mur de falaise 3D (thèmes « falaise ») ----
 # Miroir 2.5D du « mur » de falaise.gd _dessiner_mur : paroi rocheuse

@@ -2900,7 +2900,12 @@
       "bord": "#4f6ac2",
       "lum": "#8fb0f0",
       "prof": "#04060f",
-      "style": "roche"
+      "style": "roche",
+      "images": {
+        "ciel": "res://assets/fonds/montagne/montagne_ciel.png",
+        "loin": "res://assets/fonds/montagne/montagne_relief_loin.png",
+        "milieu": "res://assets/fonds/montagne/montagne_relief_milieu.png"
+      }
     },
     "aube": {
       "nom": "Aube dorée",
@@ -2910,6 +2915,7 @@
         "#f0a860"
       ],
       "images": {
+        "cadrage": "tableau",
         "ciel": "res://assets/fonds/aube/aube_ciel.png",
         "loin": "res://assets/fonds/aube/aube_relief_loin_v3.png",
         "milieu": "res://assets/fonds/aube/aube_relief_milieu_v3.png",
@@ -2975,7 +2981,12 @@
       "bord": "#8be0ff",
       "lum": "#b0e8ff",
       "prof": "#0a1224",
-      "style": "ile"
+      "style": "ile",
+      "images": {
+        "ciel": "res://assets/fonds/vent/vent_ciel.png",
+        "loin": "res://assets/fonds/vent/vent_relief_loin.png",
+        "milieu": "res://assets/fonds/vent/vent_relief_milieu.png"
+      }
     },
     "nuage": {
       "nom": "Au-dessus nuages",
@@ -2991,7 +3002,12 @@
       "bord": "#b0c8e8",
       "lum": "#e8f2ff",
       "prof": "#0c1228",
-      "style": "nuage"
+      "style": "nuage",
+      "images": {
+        "ciel": "res://assets/fonds/nuage/nuage_ciel.png",
+        "loin": "res://assets/fonds/nuage/nuage_relief_loin.png",
+        "milieu": "res://assets/fonds/nuage/nuage_relief_milieu.png"
+      }
     },
     "orage": {
       "nom": "Orage",
