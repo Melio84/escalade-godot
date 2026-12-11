@@ -682,3 +682,33 @@ de phase quand la fréquence varie. Capture s6_creat : scène saine,
 zéro SCRIPT ERROR. Reste §6 : 6.2 fine couture entre colonnes
 (adjacentes), 6.4 branche_2k (arbitrage user), 6.5 généralisation
 autres thèmes (accord user).
+
+2026-12-11 (§6.1 BIS — RACINE DU « scintillement » found & fixée) :
+DIAGNOSTIC DEFINITIF du fond qui « change aux déplacements/saut/dash ».
+Les lots précédents capturaient TOUJOURS au spawn (cx≈48) où le bug
+est invisible → validés à tort. Deux causes racine :
+(1) `_maj_parallaxe` (niveau_3d.gd) : reliefs en `position.x = -cx*f +
+demi` alors que la caméra est aussi en monde → décalage écran =
+cx×(1+f) (couche glisse 1,46× la caméra À L'INVERSE). Sur Éveil
+(cx 48→152) les reliefs 240 u quittaient l'écran (ciel nu à droite,
+capture avant_droite) et le screen-shake saut/dash était AMPLIFIÉ
+sur les couches (d'où le « scintillement » en mouvement). FIX :
+`cx*(1−f) + demi` → décalage écran cx×f, identique au Fond 2D.
+(2) `_creer_ambiance` : `env.fog_enabled = true` ré-activait la brume
+JUSTE APRÈS la décision DA « coupée avec fond HD » → ciel HD (68 u,
+fog 22→85) lavé à ~73 % vers prof (ciel d'aube violet sombre). FIX :
+`fog_enabled = not _fond_hd`.
+(3) OUTIL DE CAPTURE CASSÉ (main.gd) : `--joueur=` s'appliquait
+AVANT `charger_niveau` → position réinitialisée, toutes les captures
+« ailleurs dans le niveau » étaient en réalité au spawn. FIX : ordre
+inversé. C'EST POURQUOI LES BOUCLES DE VALIDATION NE VOYAIENT PAS LE
+BUG. Validation : captures après_gauche/milieu/droite (joueur 250/
+870/1750) → reliefs présents et continus sur tout le niveau ; mode 2D
+inchangé (verif_2d). Zéro SCRIPT ERROR.
+RESTE (arbitrage user) : ressemblance Jacques idle→3D. Constat capture
+jacques_zoom2 : palette fidèle (cheveux/écharpe/tunique/corde/bottes)
+mais primitives en CUBES (silhouette voxel), CAPE = plan rigide
+horizontal (pas de panaches pendant à Ourlets déchirés), pose raide.
+Recommandation : rig « cutout 2.5D » (plans peints ancrés sur l'idle,
+le plan « animation hybride Skeleton2D + poses ComfyUI » déjà prévu
+§Jalons) plutôt que 17e cycle de cubes.

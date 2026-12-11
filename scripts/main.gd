@@ -109,12 +109,6 @@ func _ready() -> void:
 			etat_session = "pause"
 			cl_pause.visible = true
 
-		# position debug (captures ciblées : porte de lumière, checkpoint…)
-		if joueur_debug != "":
-			var p := joueur_debug.split(",")
-			if p.size() == 2:
-				_niveau.placer_joueur_debug(float(p[0]), float(p[1]))
-
 		# niveau forcé (captures DA par ambiance) + HUD à jour
 		if niveau_debug != "":
 			_niveau.charger_niveau(niveau_debug)
@@ -122,6 +116,14 @@ func _ready() -> void:
 				String(_niveau.donnees_niveau.get("nom", "")),
 				String(_niveau.donnees_niveau.get("indice", "")))
 			_sur_haricots(_niveau.haricots_pris, _niveau.haricots.size())
+
+		# position debug (captures ciblées : porte de lumière, checkpoint…)
+		# APRÈS charger_niveau : sinon la position est réinitialisée par le
+		# chargement (les captures « ailleurs dans le niveau » étaient fausses)
+		if joueur_debug != "":
+			var p := joueur_debug.split(",")
+			if p.size() == 2:
+				_niveau.placer_joueur_debug(float(p[0]), float(p[1]))
 
 		# éveil des plans de haricot (captures du checkpoint éveillé)
 		if veille_plans:

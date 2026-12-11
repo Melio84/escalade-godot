@@ -221,8 +221,15 @@ func _maj_parallaxe() -> void:
 			p["node"].position = Vector3(cx, cy + float(p.get("dy", 0.0)), z)
 		elif bool(p.get("ecran", false)):
 			# reliefs peints : verrouillés verticalement à l'écran
-			# (dy), parallaxe horizontale seule — comme le Fond 2D
-			p["node"].position = Vector3(-cx * f + float(p["demi"]),
+			# (dy), parallaxe horizontale seule — comme le Fond 2D.
+			# FIX 2026-12-11 : l'ancien `-cx*f + demi` donnait un
+			# décalage écran de cx×(1+f) (la couche glissait PLUS vite
+			# que le monde, à l'inverse) — les reliefs quittaient
+			# l'écran en cours de niveau (ciel nu à droite d'Éveil) et
+			# le screen-shake de saut/dash était amplifié. Formule
+			# correcte : monde = cx×(1−f) + demi → décalage écran
+			# = cx×f, identique au Fond 2D (`b_img.x − origine.x×f`).
+			p["node"].position = Vector3(cx * (1.0 - f) + float(p["demi"]),
 				cy + float(p["dy"]), z)
 		else:
 			p["node"].position = Vector3(cx * f, cy * f + (1.0 - f) * -20.0, z)
@@ -326,8 +333,13 @@ func _creer_ambiance(theme: Dictionary) -> void:
 	env.ambient_light_energy = 0.85
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	# brume de profondeur (mode profondeur) : le plan de jeu (≈10 u)
-	# reste net, la parallaxe lointaine se noie dans la couleur du ciel
-	env.fog_enabled = true
+	# reste net, la parallaxe lointaine se noie dans la couleur du ciel.
+	# FIX 2026-12-11 : le ré-activation inconditionnelle annulait la
+	# décision DA (« brume coupée avec fond HD peint ») plus haut — le
+	# ciel HD (à 68 u de la caméra, fog 22→85) était lavé à ~73 % vers
+	# la couleur prof → ciel d'aube violet sombre. La brume ne vaut que
+	# pour les thèmes procéduraux sans peinture.
+	env.fog_enabled = not _fond_hd
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = Utl.melanger(prof, Utl.hc(ciel[2]), 0.45)
 	env.fog_depth_begin = 22.0
