@@ -383,25 +383,64 @@ func _creer_parallaxe(theme: Dictionary) -> void:
 	if _fond_hd:
 		# Sprite3D : UV=texture entière garantie (mêmes repères que le
 		# Sprite2D du Fond 2D), pas de piège d'orientation QuadMesh.
-		# Ciel HD : plein cadre écran verrouillé (z=-58, le plus lointain)
-		# REFONTE DA : ciel agrandi ×1.39 et descendu — la bande d'or +
-		# soleil bas du tableau tombe à ~62 % de l'écran (mêmes chiffres
-		# que le Fond 2D, captures de validation)
-		_ajoute_sprite_da("CielHD", _tex_ciel_hd, 75.0 / 1152.0, -58.0,
-			0.0, 12.3, true)
+		# FIX 2026-12-11 (ter) « fonds du niveau 1 cassés en 2.5D » :
+		# le 2.5D affichait une AUTRE fenêtre du tableau que la référence
+		# 2D (fond.gd _construire_images) — ciel centré sans dy (bande
+		# d'or à ~89 % de l'écran au lieu de 62 %), crêtes entassées en
+		# bas (dy -243/-189/-162 px au lieu de 117/700/700) et occluses
+		# par le terrain → rendu incomparable, jugé « cassé ». Le
+		# cadrage 2D est désormais reproduit EXACTEMENT (mêmes formules,
+		# converties px→unités monde).
+		# Ciel HD : plein cadre écran verrouillé (z=-58) ; k =
+		# max(vw/W, vh/H)×1.55, point 75 % du tableau à 62 % de l'écran
+		# (horizontale centrée → demi=0, verrou écran).
+		var k_ciel := maxf(960.0 / float(_tex_ciel_hd.get_width()),
+			540.0 / float(_tex_ciel_hd.get_height())) * 1.55
+		var dy_ciel := 27.0 - (540.0 * 0.62
+			- float(_tex_ciel_hd.get_height()) * k_ciel * 0.25) / 10.0
+		_ajoute_sprite_da("CielHD", _tex_ciel_hd, k_ciel / 10.0, -58.0,
+			0.0, 0.0, true, dy_ciel)
 		var r_loin := _charger_couche_da("res://assets/fonds/aube/relief_loin.png")
-		var r_mil := _charger_couche_da("res://assets/fonds/aube/relief_milieu.png")
-		var r_pro := _charger_couche_da("res://assets/fonds/aube/relief_proche.png")
-		# reliefs peints LOT 2 : 2400×540 = plein cadre écran, verrouillés
-		# verticalement (dy=0), parallaxe horizontale comme le Fond 2D
+		# reliefs peints LOT 2 : 2400×540 = plein cadre écran (peinture
+		# OPAQUE dès ~30 % de hauteur — pas une silhouette sur fond
+		# transparent), verrouillés verticalement (dy), parallaxe
+		# horizontale comme le Fond 2D.
+		# FIX 2026-12-11 (bis) « fonds du niveau 1 cassés » : l'ancien
+		# demi=120 (demi-largeur) décalait chaque sprite de +120 u → au
+		# spawn 44 % gauche de l'écran montrait le ciel HD à la place de
+		# la peinture (la peinture est OPAQUE dès ~30 % de hauteur, pas
+		# une silhouette) — couture verticale dure qui GLISSAIT aux
+		# déplacements. ANCRE exacte du Fond 2D reproduite ici : le 2D
+		# (Sprite2D centered=false, base=ZERO) place le bord gauche de la
+		# peinture à l'écran en −origine.x·f (origine = bord gauche de la
+		# vue = (cx−48)·PXU px) → décalage écran du point monde X =
+		# (X − (cx−48))·PXU ; on veut ce décalage = −(cx−48)·PXU·f
+		# (ancre 2D) → X = (cx−48)·(1−f), soit centre monde =
+		# cx·(1−f) + 48·f − 48 + W/2. Le demi sans le « −48 » décalait
+		# la peinture de +48 u : sa couture verticale dure tombait en
+		# PLEIN CENTRE d'écran au spawn et glissait à chaque déplacement
+		# (« fonds qui scintillent et changent » en 2.5D).
+		# Le 2.5D affiche donc LA MÊME fenêtre du tableau que le 2D à
+		# chaque position (crête pâle au spawn, pas la zone solaire).
+		# pixel_size : échelle 2D conservée (0.1 = 2400 px → 240 u) ;
+		# n'augmente que si le niveau est assez large pour que la dérive
+		# (cx_max−48)·f dépasse la marge droite (W ≥ 48 + dérive + 4 u).
 		# descente écran des crêtes (en unités monde, y vers le haut →
 		# négatif) : 243/189/162 px = 24.3/18.9/16.2 u, comme le Fond 2D
+		var cx_max := maxf(float(_cerveau.largeur) / PXU - 48.0, 48.0)
+		var ps_da := func(f: float) -> float:
+			return maxf(0.1, (48.0 + (cx_max - 48.0) * f + 4.0) / 2400.0)
+		# Crête lointaine (saumon) : dy 2D = 117 px (fenêtre visible au-
+		# dessus de la falaise) → dy_3d = −11.7 u (pleine hauteur, le
+		# centre écran = dy_px + 270 px → 27 − 38.7).
 		if r_loin != null:
-			_ajoute_sprite_da("ReliefLoin", r_loin, 0.1, -50.0, 0.12, 120.0, false, -24.3)
-		if r_mil != null:
-			_ajoute_sprite_da("ReliefMilieu", r_mil, 0.1, -42.0, 0.26, 120.0, false, -18.9)
-		if r_pro != null:
-			_ajoute_sprite_da("ReliefProche", r_pro, 0.1, -34.0, 0.46, 120.0, false, -16.2)
+			var w: float = 2400.0 * ps_da.call(0.12)
+			_ajoute_sprite_da("ReliefLoin", r_loin, w / 2400.0,
+				-50.0, 0.12, 48.0 * 0.12 - 48.0 + w * 0.5, false, -11.7)
+		# milieu/proche : hors cadre en 2D (dy 700 px, occlusion
+		# falaise — voir fond.gd) ; idem en 2.5D pour reproduire fidèle-
+		# ment le fond de référence. Les charger en 2.5D empilait trois
+		# bandes opaques en bas d'écran, derrière le terrain.
 		return
 	var ciel: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
 	var loin := Utl.hc(theme.get("loin", "#161236"))
@@ -437,6 +476,13 @@ func _ajoute_sprite_da(nom: String, tex: Texture2D, ps: float, z: float,
 	s.name = nom
 	s.texture = tex
 	s.pixel_size = ps
+	# FIX 2026-12-11 (quater) : le paramètre z n'était JAMAIS appliqué au
+	# nœud → ciel et reliefs restaient à z=0, mélangés au plan de jeu.
+	# Tri de profondeur instable (égalités de z avec le terrain/les
+	# nuages) → le relief peint disparaissait/revenait selon la position
+	# caméra (« scintillement », crête qui saute au déplacement/saut).
+	# z appliqué dès la création ; _maj_parallaxe le préserve ensuite.
+	s.position.z = z
 	# billboard désactivé (défaut Sprite3D) : plan fixe orienté vers la
 	# caméra orthographique, comme les quads de parallaxe MeshInstance
 	s.material_override = _mat_unshade(tex, Color(1, 1, 1, 1))

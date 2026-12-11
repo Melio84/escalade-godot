@@ -712,3 +712,38 @@ horizontal (pas de panaches pendant à Ourlets déchirés), pose raide.
 Recommandation : rig « cutout 2.5D » (plans peints ancrés sur l'idle,
 le plan « animation hybride Skeleton2D + poses ComfyUI » déjà prévu
 §Jalons) plutôt que 17e cycle de cubes.
+
+2026-12-11 (§6.1 TER — fonds Éveil 2.5D : cadrage 2D exact + z oublié) :
+suite du lot §6.1, captures multi-positions (outil de capture réparé).
+DIAGNOSTIC 1 — le 2.5D affichait une AUTRE fenêtre du tableau que la
+référence 2D : ciel centré sans dy (bande d'or à ~89 % au lieu de 62 %),
+crêtes à dy −243/−189/−162 px au lieu de 117/700/700 (entassées en bas,
+occluses par le terrain), milieu/proche chargés alors qu'ils sont hors
+cadre en 2D. FIX : `_creer_parallaxe` reproduit EXACTEMENT le cadrage
+de `fond.gd::_construire_images` (même formule ciel k=×1.55 / point 75 %
+à 62 % de l'écran ; relief lointain seul, dy_3d = −11,7 u = 117 px).
+DIAGNOSTIC 2 — ancre horizontale du relief : l'ancre 2D place le bord
+gauche de la peinture à l'écran en −L·f (L = bord gauche de la vue).
+Le décalage écran d'un point monde X est (X−L)·PXU → X = L·(1−f), soit
+centre = cx·(1−f) + 48·f − 48 + W/2. Le demi sans « −48 » décalait la
+peinture de +48 u : sa couture verticale dure (peinture OPAQUE dès ~30 %
+de hauteur) tombait en PLEIN CENTRE d'écran au spawn et glissait à
+chaque déplacement. FIX : `demi = 48·f − 48 + W/2`.
+DIAGNOSTIC 3 — RACINE DU « scintillement » résiduel : `_ajoute_sprite_da`
+nejetait son paramètre z (jamais appliqué au nœud) → CielHD et ReliefLoin
+restaient à z=0, mélangés au plan de jeu (égalités de profondeur avec
+terrain/nuages, tri transparent instable) → le relief peint
+DISPARAISAIT/REVENAIT selon la position caméra (capture fix6 : absent à
+milieu/droite, présent au spawn). Diagnostic instrumenté (print z
+temporaire), FIX : `s.position.z = z` dès la création.
+Validation : captures fix7 gauche/milieu/droite (joueur 250,300 /
+870,600 / 1750,300, rendu 25d) → ciel cadré (or ~62 %, soleil bas),
+crête saumon continue SANS couture sur tout le niveau, ancrage
+identique au 2D à chaque position, z vérifiés (−58/−50) ; print debug
+retiré. Mode 2D inchangé (fond.gd non touché). Zéro SCRIPT ERROR.
+NOTE DA : en 2D, le mur de falaise (paroi prune, parallaxe 0,90,
+niveau.gd) recouvre le bas de la peinture — inexistants en 2.5D par
+design (cerveau visible=false) ; la peinture saumon occupe donc ~65 %
+de l'écran en 2.5D. Arbitrage user si parity visuelle desejée.
+RESTE : rig Jacques (voir §6.1 — modèle 3D couleur de l'utilisateur
+ou voie A cutout depuis l'idle peint).
