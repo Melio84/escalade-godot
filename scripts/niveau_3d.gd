@@ -401,7 +401,11 @@ func _creer_ambiance(theme: Dictionary) -> void:
 	# (coût nul)
 	rim.rotation_degrees = Vector3(-38.0, 142.0, 8.0)
 	rim.light_color = Utl.melanger(Utl.hc(ciel[1]), Color("#9fc8ff"), 0.55)
-	rim.light_energy = 0.4
+	# LOT A — thèmes nocturnes (corps très sombre, Dents III) : rim renforcé
+	# pour décoller les silhouettes du ciel foncé. Thèmes clairs : inchangé.
+	rim.light_energy = 0.75 \
+		if Utl.hc(theme.get("corps", "#2a1a33")).get_luminance() < 0.11 \
+		else 0.4
 	rim.shadow_enabled = false
 	_monde.add_child(rim)
 	# DÉCOR SKY PROCÉDURAL : halo d'astre + lueur d'horizon + étoiles
@@ -1177,6 +1181,15 @@ func _creer_terrains(theme: Dictionary) -> void:
 	# lisait « slab uni » ; la tuile peinte donne le grain géologique.
 	# Période = taille de la tuile en px monde → densité constante et
 	# cohérente avec les strates de _det_terrain. Repli : bruit procédural.
+	# LOT A (audit 2.5D, 2026-12-12) — lisibilité : un corps très sombre
+	# sur fond sombre (Dents III) devient une silhouette illisible. On le
+	# remonte vers la lumière du thème AVANT la passe texture (sinon le
+	# clairer du corps passait le seuil et le remonte ne se déclenchait
+	# plus). La plateforme doit toujours se détacher du fond sans toucher
+	# à la palette des thèmes clairs (Vent/Aube au-dessus du seuil).
+	if col_corps.get_luminance() < 0.11:
+		col_corps = Utl.melanger(col_corps,
+			Utl.clairer(Utl.hc(theme.get("lum", "#ffd9a0")), 0.30), 0.30)
 	var albedo_sol: Texture2D = null
 	var normale_sol: Texture2D = null
 	var per_u := 40.0
@@ -1194,13 +1207,25 @@ func _creer_terrains(theme: Dictionary) -> void:
 			per_u = float(albedo_sol.get_width())
 			per_v = float(albedo_sol.get_height())
 			# la tuile peinte est neutre-chaude : on relève le corps pour
-			# que la teinte du thème lise « roche éclairée » et non « boue »
-			col_corps = Utl.clairer(col_corps, 0.30)
+			# que la teinte du thème lise « roche éclairée » et non « boue ».
+			# LOT A : 0,30 → 0,50 — la tuile (lum moyenne ≈ 0,26) multipliée
+			# par un corps sombre rendait les piliers quasi noirs en capture
+			# pleine (Éveil) : le grain géologique existedait mais n'était pas
+			# LISIBLE. 0,50 = roche éclairée, sans blanchir la tuile.
+			col_corps = Utl.clairer(col_corps, 0.50)
 		else:
 			tex_roche = Tex3DScript.roche()
 			col_corps = Utl.clairer(col_corps, 0.15)   # compense la teinte du bruit
 	var mat_corps := _mat(col_corps, rough)
 	var mat_bord := _mat(col_bord, 0.7)
+	# LOT A — liseré d'arête volumétrique : dégradé cuit dans les couleurs
+	# de sommets (dessus au soleil, dessous à l'ombre, posé dans
+	# _creer_lisere) + légère émission. La fine ligne unie lisait « marque
+	# de debug » ; le ruban lit désormais mousse/roche éclairée rasante.
+	mat_bord.vertex_color_use_as_albedo = true
+	mat_bord.emission_enabled = true
+	mat_bord.emission = col_bord
+	mat_bord.emission_energy_multiplier = 0.18
 	var mat_glace := _mat(Color("#9fd8f0"), 0.15, 0.08)
 	# matériau partagé des roches organiques (couleurs par sommet = AO,
 	# UV monde → densité constante, un seul matériau par niveau)
@@ -1219,7 +1244,11 @@ func _creer_terrains(theme: Dictionary) -> void:
 			mat_org.albedo_texture = tex_roche["albedo"]
 		mat_org.vertex_color_use_as_albedo = true
 		mat_org.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var col_org_bas := Utl.assombrir(col_corps, 0.42 if albedo_sol == null else 0.55)
+	# LOT A — ventre des piliers profonds : 0,55 → 0,72 (cas tuile peinte).
+	# Les piliers descendent hors écran → leur moitié basse dominait le
+	# cadre et virait au noir (« dalles noires » Éveil). Le gradient
+	# reste (profondeur lisible) mais le bas garde sa matière.
+	var col_org_bas := Utl.assombrir(col_corps, 0.42 if albedo_sol == null else 0.72)
 	# passe 1 : segments d'arête (non glace) + profil lissé partagé
 	# entre le maillage roche et la ligne d'arête peinte
 	var liserets: Array = []
@@ -1280,6 +1309,11 @@ func _creer_terrains(theme: Dictionary) -> void:
 			racine.add_child(trim)
 	# ligne d'arête peinte : remplace les marches par Rect2 du 2D
 	_creer_lisere(racine, mat_bord, liserets)
+	if style == "nuage":
+		# LOT A — les dalles nuage étaient des boîtes blanches sans ventre :
+		# rectangles 2D plats (capture IV). L'ombre sous la dalle modelle
+		# le volume.
+		_ombre_douce_nuage(racine, col_corps)
 	_creer_props(racine, mat_org, mat_corps, liserets)
 	# détail de surface des masses : strates, fissures, éclats — le
 	# « plat » des gros blocs venait de leur couleur uniforme ; le détail
@@ -1297,6 +1331,12 @@ func _creer_terrains(theme: Dictionary) -> void:
 # silhouette jittée.
 
 func _det_terrain(racine: Node3D, theme: Dictionary) -> void:
+	# LOT A — pas de strates/fissures sur les nuages : superposées aux
+	# dalles claires, elles dessinaient des « lignes de papier réglé »
+	# (capture IV, L'Ascension). Le volume du nuage passe par
+	# _ombre_douce_nuage, pas par le détail géologique.
+	if String(theme.get("style", "roche")) == "nuage":
+		return
 	var prof := Utl.hc(theme.get("prof", "#160a18"))
 	var lum := Utl.hc(theme.get("lum", "#ffd9a0"))
 	var zt := 0.04
@@ -1545,6 +1585,13 @@ func _creer_lisere(racine: Node3D, mat: StandardMaterial3D,
 	# plateformes masquées en x par un autre solide (dalle de spawn).
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# LOT A — couleurs de sommets du dégradé d'arête :dessus éclairé
+	# rasant, dessous à l'ombre, dos de lèvre intermédiaire. Cuit une
+	# fois par niveau (le matériau mat_bord consomme vertex_color).
+	var cb: Color = mat.albedo_color
+	var c_top := Utl.clairer(cb, 0.35)
+	var c_mid := Utl.melanger(cb, c_top, 0.40)
+	var c_bas := Utl.assombrir(cb, 0.45)
 	for rr in runs:
 		var x0 := float(rr["x0"])
 		var x1 := float(rr["x1"])
@@ -1558,18 +1605,30 @@ func _creer_lisere(racine: Node3D, mat: StandardMaterial3D,
 			var yb := ya
 			# face avant (+Z) : winding inversé — gl_compat dérive la
 			# normale du winding et [TL, BL, BR] donnait une normale -Z
+			st.set_color(c_top)
 			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.set_color(c_bas)
 			st.add_vertex(Vector3(xb, yb - 0.42, 0.12))
+			st.set_color(c_bas)
 			st.add_vertex(Vector3(xa, ya - 0.42, 0.12))
+			st.set_color(c_top)
 			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.set_color(c_top)
 			st.add_vertex(Vector3(xb, yb, 0.12))
+			st.set_color(c_bas)
 			st.add_vertex(Vector3(xb, yb - 0.42, 0.12))
 			# lèvre supérieure horizontale (+Y)
+			st.set_color(c_top)
 			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.set_color(c_mid)
 			st.add_vertex(Vector3(xb, yb, -0.33))
+			st.set_color(c_mid)
 			st.add_vertex(Vector3(xb, yb, 0.12))
+			st.set_color(c_top)
 			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.set_color(c_mid)
 			st.add_vertex(Vector3(xa, ya, -0.33))
+			st.set_color(c_mid)
 			st.add_vertex(Vector3(xb, yb, -0.33))
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
@@ -2250,6 +2309,47 @@ func _creer_spores_ambiantes() -> void:
 			"sc": 0.38 + Utl.hachoir(g * 8.9) * 0.42,
 			"col": or_col if Utl.hachoir(g * 10.1) > 0.35 else cy_col})
 
+# LOT A — ombre du ventre des dalles nuage : quad dégradé (alpha 0→0,38
+# vers le bas) ancré sous le bas de chaque solide, z=+0,02, un seul mesh
+# alpha pour tout le niveau. Modèle le volume d'un nuage (ventre à
+# l'ombre) là où les strates géologiques n'avaient aucun sens.
+func _ombre_douce_nuage(racine: Node3D, col: Color) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var c0 := Utl.assombrir(col, 0.55)
+	for s in _cerveau.solides:
+		var r: Rect2 = s["r"]
+		var x0 := r.position.x / PXU
+		var x1 := r.end.x / PXU
+		var yb := -r.end.y / PXU
+		var h := 0.55
+		var za := 0.02
+		var ct := Color(c0.r, c0.g, c0.b, 0.0)
+		var cbt := Color(c0.r, c0.g, c0.b, 0.38)
+		st.set_color(ct)
+		st.add_vertex(Vector3(x0, yb + h, za))
+		st.set_color(cbt)
+		st.add_vertex(Vector3(x0, yb - 0.15, za))
+		st.set_color(cbt)
+		st.add_vertex(Vector3(x1, yb - 0.15, za))
+		st.set_color(ct)
+		st.add_vertex(Vector3(x0, yb + h, za))
+		st.set_color(cbt)
+		st.add_vertex(Vector3(x1, yb - 0.15, za))
+		st.set_color(ct)
+		st.add_vertex(Vector3(x1, yb + h, za))
+	var mi := MeshInstance3D.new()
+	mi.name = "OmbreNuage3D"
+	mi.mesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	racine.add_child(mi)
+
 func _creer_rim_joueur() -> void:
 	_lum_rim = OmniLight3D.new()
 	_lum_rim.name = "RimChaud"
@@ -2319,6 +2419,14 @@ func _creer_joueur() -> void:
 	_joueur3d.name = "Joueur3D"
 	_monde.add_child(_joueur3d)
 	_joueur3d.construire(_cerveau.joueur)
+	# LOT A — intégrer Jacques à l'éclairage de la scène : teinte ambiante
+	# de la zone sur ses planches (chaude à l'aube, froide la nuit). Le
+	# joueur est unshaded ; sans ce multipliateur il « flottait » hors du
+	# lighting du décor (audit 2.5D).
+	var th: Dictionary = _cerveau.theme
+	var amb := Utl.melanger(Color(1.0, 1.0, 1.0),
+		Utl.hc(th.get("lum", "#ffffff")), 0.22)
+	_joueur3d.teinter(amb)
 
 func _maj_joueur(delta: float) -> void:
 	if _joueur3d != null:

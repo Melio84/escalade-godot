@@ -521,6 +521,7 @@ func _effacer_fantomes() -> void:
 # ============================================================
 
 func _appliquer_alpha(a: float) -> void:
+	_alpha_vu = a
 	for p in _pieces:
 		var s: Sprite3D = p["s"]
 		var mat = s.material_override
@@ -528,8 +529,33 @@ func _appliquer_alpha(a: float) -> void:
 			(mat as ShaderMaterial).set_shader_parameter("fondu", a)
 		else:
 			var c: Color = p["col"]
+			# LOT A — la teinte ambiante de la zone se superpose à la teinte
+			# de pièce (bras arrière assombrit, etc.) sans y toucher.
+			c.r *= _teinte_amb.r
+			c.g *= _teinte_amb.g
+			c.b *= _teinte_amb.b
 			c.a = a
 			(mat as StandardMaterial3D).albedo_color = c
+
+# Teinte ambiante de la scène (LOT A, audit 2.5D) : Jacques est unshaded,
+# sans multiplicateur il « flottait » hors du lighting du décor. Appelé
+# une fois par niveau depuis niveau_3d.gd avec la lumière du thème ;
+# réappliqué au fondu de mort via _appliquer_alpha.
+var _teinte_amb := Color(1.0, 1.0, 1.0)
+var _alpha_vu := 1.0
+
+func teinter(amb: Color) -> void:
+	_teinte_amb = amb
+	for p in _pieces:
+		var s: Sprite3D = p["s"]
+		var mat = s.material_override
+		if mat is ShaderMaterial:
+			# tissu (cape/écharpe) : la teinte de pièce est un paramètre
+			# shader — on la multiplie par l'ambiante ici, une seule fois.
+			var c0: Color = p["col"]
+			(mat as ShaderMaterial).set_shader_parameter("teinte",
+				Color(c0.r * amb.r, c0.g * amb.g, c0.b * amb.b))
+	_appliquer_alpha(_alpha_vu)
 
 # ============================================================
 # Miroir : appelé chaque frame par niveau_3d.gd

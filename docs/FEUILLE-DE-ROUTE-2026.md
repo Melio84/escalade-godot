@@ -1125,3 +1125,55 @@ termine ~7,3 s (capturer avant).
 RENOMMAGE : `project.godot` `config/name="Jakobou"`, `scripts/menu.gd`
 titre « JAKOBOU ». NOTE décors par secteur ajoutée en tête de la file des
 lots (demande utilisateur, implémentation plus tard).
+
+## 2026-12-12 — AUDIT 2.5D + LOT A (éclairage, liserés, lisibilité)
+
+DEMANDE UTILISATEUR : « il est joli mais est-ce vraiment de la 2.5D, est-ce
+que les graphismes et arrière-plan et décor font vraiment jeu 2.5D récent ? »
+→ Audit honnête sur 4 captures pleine frame (`captures/cap25_full_*`) :
+technique 2.5D légitime (parallaxe peinte sur plans + géométrie 3D) mais
+rendu incomplet — corps de plateformes quasi noirs (Éveil/Dents), liseré fin
+« marque de debug », strates géologiques sur les dalles nuage = « lignes de
+papier réglé » (Ascension), Jacques unshaded flottant hors du lighting.
+Verdict présenté + plan A→D validé par l'utilisateur (« on va commencer par
+A puis B et après C »). B = couche de premier plan + brume/particules ;
+C = post-processing (compatibilité gl_compat à vérifier) ; D (optionnel,
+direction artistique majeure) = caméra perspective FOV étroit.
+
+FAIT — LOT A (`scripts/niveau_3d.gd`, `scripts/joueur_cutout_3d.gd`) :
+1. Lisibilité automatique : corps dont la luminance < 0,11 (Dents III)
+   remonté vers la lumière du thème (lum) — calculé AVANT la passe tuile
+   (sinon le clairer du corps passait le seuil). RimFroid renforcé 0,4 →
+   0,75 sur les thèmes nocturnes pour décoller les silhouettes.
+2. Tuile peinte roche : clairer du corps 0,30 → 0,50 (la tuile, lum ≈ 0,26,
+   multipliée par un corps sombre rendait les piliers quasi noirs — le grain
+   existait mais n'était pas lisible) ; ventre des piliers profonds
+   assombrir 0,55 → 0,72 (la moitié basse dominait le cadre et virait au
+   noir). Éveil : roche chaude lisible, grain géologique visible.
+3. Liseré d'arête volumétrique (`_creer_lisere`) : dégradé cuit en couleurs
+   de sommets (dessus clairé 0,35, dessous assombri 0,45, dos de lèvre
+   intermédiaire) + émission légère 0,18 — le ruban lit mousse/roche
+   éclairée rasante au lieu d'une ligne unie.
+4. Nuage (Ascension IV) : `_det_terrain` court-circuité sur style nuage
+   (strates/fissures = « lignes de papier réglé » sur dalles claires) ;
+   nouveau `_ombre_douce_nuage` — quad dégradé alpha 0→0,38 sous chaque
+   dalle (ventre à l'ombre, un seul mesh alpha/niveau). Dalles propres et
+   volumétriques.
+5. Intégration éclairage joueur : `teinter(amb)` dans joueur_cutout_3d —
+   teinte ambiante de la zone (lum du thème, 22 %) multipliée sur les
+   planches StandardMaterial ET le paramètre shader « teinte » du tissu
+   (cape/écharpe), superposable au fondu de mort via `_alpha_vu`.
+   Appelé depuis `_creer_joueur` : Jacques (unshaded) ne « flotte » plus
+   hors du lighting du décor.
+
+Validation : captures `captures/lotA_full_*` + `lotA2_full_*` (eveil, vent,
+dents, ascension) — Éveil roche lisible et chaude, Dents plateformes
+détachées du fond, Ascension sans lignes + ventre ombré, Vent inchangé
+(non régression, corps au-dessus du seuil), zéro erreur script.
+
+RESTANT (lots validés, pas encore faits) : B couche de premier plan +
+brume animée + particules par zone ; C post-processing (bloom/grading/
+vignette, tester gl_compat d'abord) ; D caméra perspective (à valider).
+NOTÉreste : l'arrière-plan d'Éveil reste constitué de blocs rectangulaires
+(le « mur » de falaise 3D + reliefs peints) — chantier détourage reliefs /
+refonte par SECTEUR (note utilisateur plus haut).
