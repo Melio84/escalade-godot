@@ -141,6 +141,12 @@ var tps := 0.0
 const SHADER_RELIEF_3D := "
 shader_type spatial;
 uniform sampler2D albedo_tex : source_color;
+// LOT B — perspective atmosphérique : le relief lointain se mélange
+// vers la couleur du ciel (selon sa distance) → les sommets du décor
+// ne concurrencent plus les silhouettes de premier plan (piques,
+// plateformes ; captures Dents III : décor et piques confondus).
+uniform vec3 teinte_ciel = vec3(0.5);
+uniform float melange_ciel = 0.0;
 void fragment() {
 	// UV inset d'1 texel : le wrap d'échantillonnage en bord de quad
 	// tirait la couleur de la LIGNE opposée → fil d'1 px sombre sur les
@@ -149,7 +155,9 @@ void fragment() {
 	vec2 uv = clamp(UV, vec2(0.001), vec2(0.999));
 	vec4 c = texture(albedo_tex, uv);
 	float lum = mix(0.70, 1.10, uv.y);
-	ALBEDO = c.rgb * lum;
+	vec3 rgb = c.rgb * lum;
+	rgb = mix(rgb, teinte_ciel, melange_ciel);
+	ALBEDO = rgb;
 	ALPHA = c.a;
 }
 "
@@ -301,6 +309,7 @@ func _construire_monde() -> void:
 	if not _fond_hd:
 		_creer_collines(theme)
 	_creer_terrains(theme)
+	_creer_piques()
 	_creer_vegetation(theme)
 	_creer_creatures(theme)
 	_creer_spores_ambiantes()
@@ -308,7 +317,6 @@ func _construire_monde() -> void:
 	_creer_rayons(theme)
 	_creer_brume(theme)
 	_creer_meteo(theme)
-	_creer_piques()
 	_creer_haricots()
 	_creer_porte(theme)
 	_creer_particules()
@@ -363,8 +371,23 @@ func _creer_ambiance(theme: Dictionary) -> void:
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.85
+	env.ambient_light_energy = 0.95
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# LOT B — étalonnage : saturation/contraste légèrement relevés (le
+	# filmic lavait les thèmes nocturnes vers le gris sale).
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.08
+	env.adjustment_contrast = 1.05
+	# glow (halo des émissifs : pointes de piques, haricots, porte) —
+	# gardé par reflet : les propriétés diffèrent selon les versions.
+	if "glow_enabled" in env:
+		env.glow_enabled = true
+	if "glow_intensity" in env:
+		env.glow_intensity = 0.5
+	if "glow_strength" in env:
+		env.glow_strength = 0.35
+	if "glow_bloom" in env:
+		env.glow_bloom = 0.15
 	# brume de profondeur (mode profondeur) : le plan de jeu (≈10 u)
 	# reste net, la parallaxe lointaine se noie dans la couleur du ciel.
 	# FIX 2026-12-11 : le ré-activation inconditionnelle annulait la
@@ -530,19 +553,26 @@ func _creer_parallaxe(theme: Dictionary) -> void:
 			0.0, 0.0, true, dy_ciel)
 		# Couches de relief du thème, du plus lointain au plus proche
 		# (parallaxe 0.12 / 0.26 / 0.46 comme le Fond 2D).
+		# LOT B — teinte atmosphérique : chaque couche se mélange vers
+		# le ciel (le plus lointain le plus fort) → séparation décor /
+		# premier plan lisible (Dents III).
 		var cx_min := 48.0
 		var cx_max := maxf(float(_cerveau.largeur) / PXU - 48.0, 48.0)
+		var ciel_arr: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
+		var teinte_atm := Utl.melanger(Utl.hc(ciel_arr[2]),
+			Utl.hc(theme.get("lum", "#ffd9a0")), 0.15)
 		for c in [
 				# [clé, parallaxe, z, hauteur quad / écran] — hauteurs
 				# identiques au Fond 2D (_ajouter_relief vh×0.58/0.72/0.90)
-				["loin", 0.12, -50.0, 0.58],
-				["milieu", 0.26, -45.0, 0.72],
-				["milieu2", 0.46, -40.0, 0.90]]:
+				["loin", 0.12, -50.0, 0.58, 0.55],
+				["milieu", 0.26, -45.0, 0.72, 0.38],
+				["milieu2", 0.46, -40.0, 0.90, 0.20]]:
 			var tex_r := _charger_couche_da(
 				String(img.get(String(c[0]), "")))
 			if tex_r != null:
 				_ajoute_couche_silhouette(String(c[0]), tex_r,
-					float(c[1]), float(c[2]), float(c[3]), cx_min, cx_max)
+					float(c[1]), float(c[2]), float(c[3]), cx_min, cx_max,
+					teinte_atm, float(c[4]))
 		# La branche premier plan peinte du Fond 2D n'est PAS reprise en
 		# 2.5D (jugée inesthétique en plein écran) ; le premier plan 2.5D
 		# viendra d'éléments 3D discrets (feuillages), pas d'une image.
@@ -612,7 +642,8 @@ func _ajoute_sprite_da(nom: String, tex: Texture2D, ps: float, z: float,
 # sommet éclairci (1.10), comme la brume du Fond 2D — sans lui les
 # silhouettes peintes paraîtraient plates en 2.5D.
 func _ajoute_couche_silhouette(nom: String, tex: Texture2D, f: float,
-		z: float, h_frac: float, cx_min: float, cx_max: float) -> void:
+		z: float, h_frac: float, cx_min: float, cx_max: float,
+		teinte: Color = Color.WHITE, melange: float = 0.0) -> void:
 	var h_quad := 54.0 * h_frac
 	var ps := h_quad / float(tex.get_height())
 	var l_tex := float(tex.get_width()) * ps
@@ -623,6 +654,9 @@ func _ajoute_couche_silhouette(nom: String, tex: Texture2D, f: float,
 	mat.shader = Shader.new()
 	mat.shader.code = SHADER_RELIEF_3D
 	mat.set_shader_parameter("albedo_tex", tex)
+	# LOT B — perspective atmosphérique par couche (loin → moins visible)
+	mat.set_shader_parameter("teinte_ciel", teinte)
+	mat.set_shader_parameter("melange_ciel", melange)
 	var dy := -29.0 + h_quad * 0.5   # bas de la texture 2 u sous l'écran
 	for i in n:
 		var demi := demi0 + (float(i) - float(n - 1) * 0.5) * l_tex
@@ -1177,6 +1211,14 @@ func _creer_terrains(theme: Dictionary) -> void:
 	match style:
 		"chateau":
 			rough = 0.88
+	# LOT D — nuage organique : dégradé cuit dans les couleurs de sommets
+	# du maillage (arête blanc solaire → ventre pervenche ombrée). Les
+	# couleurs d'instance MultiMesh n'étant pas rendues en gl_compat, le
+	# volume du nuage passe par ce dégradé + l'émission douce du matériau.
+	var col_n_haut := Utl.melanger(Utl.clairer(col_corps, 0.62),
+		Utl.hc("#f4f8ff"), 0.35)
+	var col_n_bas := Utl.melanger(Utl.hc("#7d92cf"),
+		Utl.assombrir(col_corps, 0.25), 0.30)
 	# texture procédurale roche (albedo bruit + normales Sobel) — le
 	# soleil rasant révèle enfin le relief ; UV à densité constante
 	# (1 tuile / 4 u monde) via uv1_scale par matériau
@@ -1201,7 +1243,12 @@ func _creer_terrains(theme: Dictionary) -> void:
 	var per_v := 40.0
 	if textured:
 		var chemin_sol := String(theme.get("sol_texture", ""))
-		if chemin_sol.is_empty() and style == "roche":
+		# LOT C — la tuile peinte est étendue aux styles Froids (ile, neige,
+		# givre) : le repli bruit procédural + clairer 0,15 rendait les
+		# dalles du Vent quasi noires (« barres horizontales », capture II).
+		# La matière géologique + le relevé de luminance les font lire
+		# « îles rocheuses » au lieu de dalles d'encre.
+		if chemin_sol.is_empty() and style in ["roche", "ile", "neige", "givre"]:
 			# LOT A3 — l'ancienne tuile de tests était une photo d'ardoise
 			# EN ASSISES : ses rangées horizontales cuites lisaient « barres
 			# horizontales » empilées sur toute la roche (Éveil, capture).
@@ -1210,7 +1257,7 @@ func _creer_terrains(theme: Dictionary) -> void:
 			# masses froides (montagne, orage), roche moussue pour le
 			# reste (aube, grotte, chateau).
 			var theme_id := String(_cerveau.donnees_niveau.get("theme", ""))
-			if theme_id in ["montagne", "orage"]:
+			if theme_id in ["montagne", "orage", "vent", "givre"]:
 				chemin_sol = "res://assets/textures/roche_paroi_1024.png"
 			else:
 				chemin_sol = "res://assets/textures/roche_detail_1024.png"
@@ -1238,10 +1285,12 @@ func _creer_terrains(theme: Dictionary) -> void:
 	# de sommets (dessus au soleil, dessous à l'ombre, posé dans
 	# _creer_lisere) + légère émission. La fine ligne unie lisait « marque
 	# de debug » ; le ruban lit désormais mousse/roche éclairée rasante.
+	# LOT B — émission adoucie (0,18 → 0,08) : le liseré émissif saturé
+	# brillait comme un néon posé sur les dalles.
 	mat_bord.vertex_color_use_as_albedo = true
 	mat_bord.emission_enabled = true
 	mat_bord.emission = col_bord
-	mat_bord.emission_energy_multiplier = 0.18
+	mat_bord.emission_energy_multiplier = 0.08
 	var mat_glace := _mat(Color("#9fd8f0"), 0.15, 0.08)
 	# matériau partagé des roches organiques (couleurs par sommet = AO,
 	# UV monde → densité constante, un seul matériau par niveau)
@@ -1260,11 +1309,25 @@ func _creer_terrains(theme: Dictionary) -> void:
 			mat_org.albedo_texture = tex_roche["albedo"]
 		mat_org.vertex_color_use_as_albedo = true
 		mat_org.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# LOT D — matériau dédié aux nuages : albedo blanc piloté par les
+	# couleurs de sommets (dégradé blanc → pervenche), pas de texture, et
+	# légère émission pour que le maillage ne grise pas sous la lumière
+	# rasante du niveau.
+	var mat_nuage := _mat(Color.WHITE, 1.0)
+	mat_nuage.vertex_color_use_as_albedo = true
+	mat_nuage.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat_nuage.emission_enabled = true
+	mat_nuage.emission = Utl.hc("#dfe8ff")
+	mat_nuage.emission_energy_multiplier = 0.10
 	# LOT A — ventre des piliers profonds : 0,55 → 0,72 (cas tuile peinte).
 	# Les piliers descendent hors écran → leur moitié basse dominait le
 	# cadre et virait au noir (« dalles noires » Éveil). Le gradient
 	# reste (profondeur lisible) mais le bas garde sa matière.
-	var col_org_bas := Utl.assombrir(col_corps, 0.42 if albedo_sol == null else 0.72)
+	# LOT D — 0,72 → 0,60 : à 28 % de luminosité le ventre des massifs
+	# passait SOUS la couleur du ciel nocturne (captures Dents III :
+	# traînées sombres sous les plateformes). 0,60 = 40 % : la profondeur
+	# se lit sans que la masse pende dans le noir.
+	var col_org_bas := Utl.assombrir(col_corps, 0.42 if albedo_sol == null else 0.60)
 	# passe 1 : segments d'arête (non glace) + profil lissé partagé
 	# entre le maillage roche et la ligne d'arête peinte
 	var liserets: Array = []
@@ -1275,10 +1338,26 @@ func _creer_terrains(theme: Dictionary) -> void:
 				"x1": float(r0.end.x) / PXU,
 				"y": float(r0.position.y) / PXU})
 	_creer_profil(liserets)
+	# LOT B — les colonnes fines d'un même massif sont REMPLACÉES par un
+	# seul maillage fusionné : à ±1 u d'ondulation latérale, l'éventail
+	# d'une colonne de 1,6 u se recoque lui-même (lanières noires aux
+	# coutures — captures Éveil) ; un polygone large ondule sans se
+	# recoquer, et les coutures inter-colonnes disparaissent.
+	var cles_massifs := {}
+	for m in _cerveau.massifs:
+		for col in m["colonnes"]:
+			var rc: Rect2 = col["r"]
+			cles_massifs["%d_%d_%d_%d" % [int(rc.position.x * 8.0),
+				int(rc.position.y * 8.0), int(rc.size.x * 8.0),
+				int(rc.size.y * 8.0)]] = true
 	for s in _cerveau.solides:
 		var r: Rect2 = s["r"]
 		var glace := bool(s.get("glace", false))
 		var org := bool(s.get("org", false))
+		if org and cles_massifs.has("%d_%d_%d_%d" % [int(r.position.x * 8.0),
+				int(r.position.y * 8.0), int(r.size.x * 8.0),
+				int(r.size.y * 8.0)]):
+			continue   # couvert par le maillage fusionné du massif
 		var profondeur := 2.0
 		var z := 0.0
 		if org:
@@ -1290,7 +1369,17 @@ func _creer_terrains(theme: Dictionary) -> void:
 			z = 0.10 * sin(xc * 0.35 + 1.7)
 		var mi := MeshInstance3D.new()
 		var organique := textured and not glace
-		if organique:
+		# LOT D — nuage organique : chaque dalle devient un maillage volume
+		# (arête quasi plate = surface de marche AABB, flancs en bulbe,
+		# ventre ondulé vers le haut) au lieu de la boîte blanche qui
+		# lisait « rectangle plat » sur le ciel blanc. Le maillage est
+		# construit en coordonnées monde (position ZERO), face avant
+		# affleurante à z=0.
+		if style == "nuage" and not glace:
+			mi.mesh = _maillage_nuage(r, profondeur, col_n_haut, col_n_bas)
+			mi.position = Vector3.ZERO
+			mi.material_override = mat_nuage
+		elif organique:
 			# silhouette rocheuse déterministe (bords jitters vers
 			# l'intérieur uniquement → la surface praticable du Rect2
 			# reste lisible) ; cap avant + jupe latérale, UV monde
@@ -1323,14 +1412,29 @@ func _creer_terrains(theme: Dictionary) -> void:
 			trim.material_override = mat_glace
 			trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			racine.add_child(trim)
-	# ligne d'arête peinte : remplace les marches par Rect2 du 2D
-	_creer_lisere(racine, mat_bord, liserets)
-	if style == "nuage":
-		# LOT A — les dalles nuage étaient des boîtes blanches sans ventre :
-		# rectangles 2D plats (capture IV). L'ombre sous la dalle modelle
-		# le volume.
-		_ombre_douce_nuage(racine, col_corps)
-		_poufs_nuage(racine, col_corps)
+	# LOT B — un maillage fusionné par massif (toit = profil lissé des
+	# colonnes, flancs ondulés, ventre irrégulier) — voir cles_massifs.
+	for m in _cerveau.massifs:
+		var rm: Rect2 = m["r"]
+		var xcm := (rm.position.x + rm.size.x * 0.5) / PXU
+		var prof_m := 2.2 + 0.6 * sin(xcm * 0.21)
+		var zm := 0.10 * sin(xcm * 0.35 + 1.7)
+		var mim := MeshInstance3D.new()
+		mim.mesh = _maillage_roche(rm, prof_m, col_corps, col_org_bas,
+			per_u, per_v)
+		mim.position = Vector3(0.0, 0.0, zm)
+		mim.material_override = mat_org
+		mim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		racine.add_child(mim)
+	# ligne d'arête peinte : remplace les marches par Rect2 du 2D.
+	# LOT C — pas de liseré sur les nuages : la fine ligne posée au-dessus
+	# des dalles claires lisait « rail » (capture IV) ; l'arête organique
+	# du nuage vient des micro-ondulations de l'arête de _maillage_nuage.
+	if style != "nuage":
+		_creer_lisere(racine, mat_bord, liserets)
+	# LOT D — plus d'ombre douce ni de poufs MultiMesh : chaque dalle
+	# nuage EST maintenant un maillage organique (voir _maillage_nuage) ;
+	# le volume vient de sa jupe + du dégradé cuit dans ses sommets.
 	_creer_props(racine, mat_org, mat_corps, liserets)
 	# détail de surface des masses : strates, fissures, éclats — le
 	# « plat » des gros blocs venait de leur couleur uniforme ; le détail
@@ -1351,7 +1455,7 @@ func _det_terrain(racine: Node3D, theme: Dictionary) -> void:
 	# LOT A — pas de strates/fissures sur les nuages : superposées aux
 	# dalles claires, elles dessinaient des « lignes de papier réglé »
 	# (capture IV, L'Ascension). Le volume du nuage passe par
-	# _ombre_douce_nuage, pas par le détail géologique.
+	# dégradé cuit de _maillage_nuage, pas par le détail géologique.
 	if String(theme.get("style", "roche")) == "nuage":
 		return
 	var prof := Utl.hc(theme.get("prof", "#160a18"))
@@ -1580,8 +1684,15 @@ func _creer_lisere(racine: Node3D, mat: StandardMaterial3D,
 	# LOT A — couleurs de sommets du dégradé d'arête :dessus éclairé
 	# rasant, dessous à l'ombre, dos de lèvre intermédiaire. Cuit une
 	# fois par niveau (le matériau mat_bord consomme vertex_color).
+	# LOT B — désaturation : la couleur de bord pure + émission lisait
+	# « ligne de debug » posée sur la roche (bande orange Éveil).
+	# On tire vers le gris de la propre luminance → liseré « mousse/
+	# terre éclairée » au lieu de ruban fluo. LOT C : 0,35 → 0,55, la
+	# bande orange de la capture I brillait encore « néon posé ».
 	var cb: Color = mat.albedo_color
-	var c_top := Utl.clairer(cb, 0.35)
+	var gl := cb.get_luminance()
+	cb = Utl.melanger(cb, Color(gl, gl, gl), 0.55)
+	var c_top := Utl.clairer(cb, 0.30)
 	var c_mid := Utl.melanger(cb, c_top, 0.40)
 	var c_bas := Utl.assombrir(cb, 0.45)
 	for rr in runs:
@@ -1594,34 +1705,46 @@ func _creer_lisere(racine: Node3D, mat: StandardMaterial3D,
 		for i in n:
 			var xa := lerpf(x0, x1, float(i) / float(n))
 			var xb := lerpf(x0, x1, float(i + 1) / float(n))
-			var yb := ya
+			# LOT B — le liseré suit LE MÊME profil lissé et LE MÊME
+			# champ de déplacement que le maillage roche : avant, la ligne
+			# restait plate par Rect2 → marches en escalier (« barres
+			# horizontales »). L'épaisseur respire (bruit, 0,34-0,80) →
+			# cap mousse irrégulier au lieu d'un ruban régulier.
+			var da := _dep_roche(Vector2(xa, ya))
+			var db := _dep_roche(Vector2(xb, ya))
+			var yaa := _y_profil_solide(xa, ya) + da.y
+			var ybb := _y_profil_solide(xb, ya) + db.y
+			var xaa := xa + da.x
+			var xbb := xb + db.x
+			var ea := 0.34 + _bruit_lisse(Vector2(xa, 0.0), 5.3) * 0.46
+			var eb := 0.34 + _bruit_lisse(Vector2(xb, 0.0), 5.3) * 0.46
 			# face avant (+Z) : winding inversé — gl_compat dérive la
 			# normale du winding et [TL, BL, BR] donnait une normale -Z
 			st.set_color(c_top)
-			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.add_vertex(Vector3(xaa, yaa, 0.12))
 			st.set_color(c_bas)
-			st.add_vertex(Vector3(xb, yb - 0.42, 0.12))
+			st.add_vertex(Vector3(xbb, ybb - eb, 0.12))
 			st.set_color(c_bas)
-			st.add_vertex(Vector3(xa, ya - 0.42, 0.12))
+			st.add_vertex(Vector3(xaa, yaa - ea, 0.12))
 			st.set_color(c_top)
-			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.add_vertex(Vector3(xaa, yaa, 0.12))
 			st.set_color(c_top)
-			st.add_vertex(Vector3(xb, yb, 0.12))
+			st.add_vertex(Vector3(xbb, ybb, 0.12))
 			st.set_color(c_bas)
-			st.add_vertex(Vector3(xb, yb - 0.42, 0.12))
+			st.add_vertex(Vector3(xbb, ybb - eb, 0.12))
 			# lèvre supérieure horizontale (+Y)
 			st.set_color(c_top)
-			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.add_vertex(Vector3(xaa, yaa, 0.12))
 			st.set_color(c_mid)
-			st.add_vertex(Vector3(xb, yb, -0.33))
+			st.add_vertex(Vector3(xbb, ybb, -0.33))
 			st.set_color(c_mid)
-			st.add_vertex(Vector3(xb, yb, 0.12))
+			st.add_vertex(Vector3(xbb, ybb, 0.12))
 			st.set_color(c_top)
-			st.add_vertex(Vector3(xa, ya, 0.12))
+			st.add_vertex(Vector3(xaa, yaa, 0.12))
 			st.set_color(c_mid)
-			st.add_vertex(Vector3(xa, ya, -0.33))
+			st.add_vertex(Vector3(xaa, yaa, -0.33))
 			st.set_color(c_mid)
-			st.add_vertex(Vector3(xb, yb, -0.33))
+			st.add_vertex(Vector3(xbb, ybb, -0.33))
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = mat
@@ -1915,31 +2038,53 @@ func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
 	var yt0 := _y_profil_solide(x0, yt)
 	var yt1 := _y_profil_solide(x1, yt)
 	var pts: Array = []
-	_bord(pts, Vector2(x0, yb), Vector2(x1, yb), pas)
+	# LOT B — le bord bas ondule vers le HAUT (ventre arrondi) avec un
+	# fondu aux extrémités du Rect2 → les coins restent sans raccord.
+	_bord(pts, Vector2(x0, yb), Vector2(x1, yb), pas, x0, x1, true)
 	_bord(pts, Vector2(x1, yb), Vector2(x1, yt1), pas)
 	# arête supérieure : suit le profil lissé (sinon les coins de
-	# roche dépasseraient au-dessus de la ligne d'arête peinte)
+	# roche dépasseraient au-dessus de la ligne d'arête peinte).
+	# LOT B — déplacement PLEIN (horizontal inclus) : les flancs ondulent
+	# jusqu'au sommet, le liseré suit le même champ (aligné). Les ondes
+	# sont lentes (λ ≥ 3 u, pas 0,5 u) → l'ordre des points d'arête ne
+	# s'inverse jamais (pas de slivers).
 	var ntop := maxi(2, int((x1 - x0) / pas))
 	for i in ntop:
 		var x := lerpf(x1, x0, float(i) / float(ntop))
 		var pp := Vector2(x, _y_profil_solide(x, yt))
-		# jitter vertical uniquement : le jitter horizontal inversait
-		# l'ordre des points d'arête → slivers noirs dans l'éventail
-		pts.append(pp + Vector2(0.0, _dep_roche(pp).y))
+		pts.append(pp + _dep_roche(pp))
 	_bord(pts, Vector2(x0, yt0), Vector2(x0, yb), pas)
 	var cen := Vector2((x0 + x1) * 0.5, (yt + yb) * 0.5)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# cap avant (éventail depuis le centroïde)
-	for i in pts.size():
-		var a: Vector2 = pts[i]
-		var b: Vector2 = pts[(i + 1) % pts.size()]
-		for p in [cen, b, a]:  # winding inversé : gl_compat dérive la normale du winding
-			var pv: Vector2 = p
-			st.set_normal(Vector3(0.0, 0.0, 1.0))
-			st.set_uv(Vector2(pv.x * PXU / per_u, pv.y * PXU / per_v))
-			st.set_color(_col_roche(pv.y, yt, lh, col_haut, col_bas))
-			st.add_vertex(Vector3(pv.x, pv.y, 0.0))
+	# cap avant — LOT C2 : triangulation oreille (earcut) intégrée.
+	# L'ancien éventail depuis le centroïde se recoquait sur les zones
+	# concaves (ventre ondulé de _dep_dalle_basse) → triangles à winding
+	# incohérent → tangentes inversées → traînées sombres inclinées sous
+	# la plateforme (captures Dents III, A/B : 10 677 → 24 px sombres
+	# en retirant le maillage). L'earcut garantit zéro recouvrement.
+	var poly := PackedVector2Array()
+	for p in pts:
+		poly.append(p)
+	var tris := Geometry2D.triangulate_polygon(poly)
+	if tris.is_empty():
+		# repli dégradé : éventail centroïde (ancien comportement)
+		for i in pts.size():
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[(i + 1) % pts.size()]
+			for p in [cen, b, a]:
+				_st_vertex_roche(st, p, yt, lh, col_haut, col_bas,
+					per_u, per_v)
+	else:
+		# ordre inversé par triangle, comme l'ancien éventail
+		# (gl_compat dérive la normale du winding)
+		for i in range(0, tris.size(), 3):
+			var ia: int = tris[i]
+			var ib: int = tris[i + 1]
+			var ic: int = tris[i + 2]
+			for p in [pts[ia], pts[ic], pts[ib]]:
+				_st_vertex_roche(st, p, yt, lh, col_haut, col_bas,
+					per_u, per_v)
 	# jupe latérale (triangles indépendants, normales outward)
 	var dz := Vector3(0.0, 0.0, -profondeur)
 	var npts := pts.size()
@@ -1948,7 +2093,14 @@ func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
 		var pb: Vector2 = pts[(i + 1) % npts]
 		var a3 := Vector3(pa.x, pa.y, 0.0)
 		var b3 := Vector3(pb.x, pb.y, 0.0)
-		var nrm: Vector3 = dz.cross(b3 - a3).normalized()
+		var nrm: Vector3 = dz.cross(b3 - a3)
+		# LOT C2 — orienter la normale VERS L'EXTÉRIEUR : sur les
+		# rentrures concaves le produit vectorique peut la retourner →
+		# face éclairée à l'envers = bande sombre sur la jupe.
+		var mid2 := ((pa + pb) * 0.5) - cen
+		if Vector2(nrm.y, -nrm.x).dot(mid2) < 0.0:
+			nrm = -nrm
+		nrm = nrm.normalized()
 		var tri: Array = [a3, a3 + dz, b3, b3, a3 + dz, b3 + dz]
 		for tv in tri:
 			var p3: Vector3 = tv
@@ -1960,24 +2112,51 @@ func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
 	st.generate_tangents()
 	return st.commit()
 
-func _bord(pts: Array, a: Vector2, b: Vector2, pas: float) -> void:
+func _st_vertex_roche(st: SurfaceTool, p: Vector2, yt: float,
+		lh: float, col_haut: Color, col_bas: Color,
+		per_u: float, per_v: float) -> void:
+	st.set_normal(Vector3(0.0, 0.0, 1.0))
+	st.set_uv(Vector2(p.x * PXU / per_u, p.y * PXU / per_v))
+	st.set_color(_col_roche(p.y, yt, lh, col_haut, col_bas))
+	st.add_vertex(Vector3(p.x, p.y, 0.0))
+
+func _bord(pts: Array, a: Vector2, b: Vector2, pas: float,
+		x0: float = 0.0, x1: float = 0.0, basse: bool = false) -> void:
 	var lg := a.distance_to(b)
 	var n := maxi(2, int(lg / pas))
 	for i in n:
 		var t := float(i) / float(n)
 		var p: Vector2 = a.lerp(b, t)
-		pts.append(p + _dep_roche(p))
+		var d := _dep_roche(p)
+		if basse:
+			d += _dep_dalle_basse(p, x0, x1)
+		pts.append(p + d)
 
-# Champ de déplacement continu : même position → même déplacement,
-# quelle que soit la colonne dont le point provient. Horizontal
-# ±0.22 (côtés organiques), vertical vers le BAS uniquement
-# [-0.30, 0] : le sommet praticable reste couvert par le liseré.
+# Champ de déplacement CONTINU (position → déplacement) : deux ondes
+# LENTES en hauteur (λ ≈ 4-15 u) font onduler les longs flancs verticaux
+# comme une paroi naturelle ; le bruit fin ajoute le grain. Purement
+# ancré au monde → les arêtes partagées entre colonnes voisines gardent
+# le même déplacement (zéro trou). Horizontal ≤ ±1,0 u (les anciennes
+# ±0,31 restaient invisibles : « cubique »).
 func _dep_roche(p: Vector2) -> Vector2:
-	# LOT A3 — amplitude horizontale 0,22 → 0,31 : les flancs des
-	# masses restaient des barres verticales droites (« cubique »).
-	var nx := (_bruit_lisse(p, 3.1) - 0.5) * 0.62
+	var nx := (_bruit_lisse(p, 3.1) - 0.5) * 0.50
+	nx += sin(p.y * 0.38 + 1.3) * 0.42
+	nx += sin(p.y * 0.16 + p.x * 0.05 - 0.7) * 0.34
 	var ny := -_bruit_lisse(p, 7.7) * 0.30
 	return Vector2(nx, ny)
+
+# LOT B — ventre de dalle : le bord bas ondule vers le haut (la masse
+# « pend » en poché organique au lieu d'une barre droite). Fondu
+# smoothstep aux extrémités x du Rect2 → continuité aux bords partagés
+# ET aux coins (jonction bord bas / flanc sans encoche).
+func _dep_dalle_basse(p: Vector2, x0: float, x1: float) -> Vector2:
+	var w := _fenetre_bord(p.x, x0, x1, 1.6)
+	return Vector2(0.0, (_bruit_lisse(p, 13.7) - 0.30) * 0.85 * w)
+
+func _fenetre_bord(x: float, xa: float, xb: float, lg: float) -> float:
+	var d := minf(x - xa, xb - x)
+	var t := clampf(d / lg, 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
 
 func _bruit_lisse(p: Vector2, g: float) -> float:
 	# bruit de valeur : lissage smoothstep, 2 octaves → ondulations
@@ -2013,14 +2192,124 @@ func _col_roche(y: float, yt: float, lh: float, ch: Color, cb: Color) -> Color:
 	# court restait clair (« plateformes au mauvais rendu » : la
 	# lumière semblait différente d'un pilier à l'autre). Désormais deux
 	# piliers à la même profondeur du monde se lisent identiques.
+	# LOT D — fondu adouci (0,30 → 0,24 ; plafond 0,62 → 0,50) : le bas
+	# des massifs garde sa matière au lieu de s'effondrer au noir
+	# (« traits sombres » sous les plateformes, captures Dents III).
 	var prof := maxf(yt - y, 0.0)
-	var t: float = 1.0 - exp(-prof * 0.30)
-	var c := ch.lerp(cb, t * 0.62)
+	var t: float = 1.0 - exp(-prof * 0.24)
+	var c := ch.lerp(cb, t * 0.50)
 	# rattrapage de lumière sous la ligne d'arête : le soleil rasant
 	# frappe la roche juste sous le liseré (dégradé chaud inversé)
 	if prof < 1.4:
 		c = Utl.clairer(c, 0.15 * (1.0 - prof / 1.4))
 	return c
+
+# ---- nuage organique : maillage déterministe d'une dalle nuage ----
+# LOT D — remplace la boîte blanche + les poufs MultiMesh : les couleurs
+# d'instance MultiMesh ne sont pas rendues dans la config gl_compat et la
+# boîte blanche sur ciel blanc lisait « rectangle plat ». Maillage construit
+# en COORDONNÉES MONDE (position ZERO de l'instance) : cap avant à z=0
+# affleurant, jupe vers -Z. Surface supérieure quasi plate (micro-ondulation
+# ±0,08 u — la marche AABB du cerveau 2D fait foi), flancs en léger bulbe,
+# ventre ondulé vers le haut avec fondu aux extrémités (coins arrondis).
+# Triangulé earcut comme _maillage_roche ; couleurs par sommet = dégradé
+# blanc solaire → pervenche ombrée (le volume du nuage).
+
+func _maillage_nuage(r: Rect2, profondeur: float, col_haut: Color,
+		col_bas: Color) -> ArrayMesh:
+	var x0 := r.position.x / PXU
+	var x1 := r.end.x / PXU
+	var yt := -r.position.y / PXU
+	var yb := -r.end.y / PXU
+	var lh := yt - yb
+	var pas := 0.4
+	var pts: Array = []
+	# ventre : le bord bas remonte vers le haut (nuage « ballonneux »),
+	# fondu smoothstep aux extrémités → les coins restent attachés aux
+	# flancs sans encoche
+	var nbot := maxi(6, int((x1 - x0) / pas))
+	for i in nbot:
+		var x := lerpf(x0, x1, float(i) / float(nbot))
+		var w := _fenetre_bord(x, x0, x1, 1.3)
+		var y := yb + w * (0.15 + _bruit_lisse(Vector2(x, yb), 23.7) * 0.65)
+		pts.append(Vector2(x, y))
+	# flanc droit : léger bulbe vers l'extérieur au milieu de la hauteur
+	var nside := maxi(3, int(lh / pas))
+	for i in nside:
+		var t := float(i) / float(nside)
+		var bulge := sin(t * PI) * 0.20
+		pts.append(Vector2(x1 + bulge, lerpf(yb, yt, t)))
+	# arête supérieure : micro-ondulation seulement (±0,08 u) — la surface
+	# de marche AABB doit rester lisible
+	var ntop := maxi(6, int((x1 - x0) / pas))
+	for i in ntop:
+		var x := lerpf(x1, x0, float(i) / float(ntop))
+		var y := yt + (_bruit_lisse(Vector2(x, yt), 31.9) - 0.5) * 0.16
+		pts.append(Vector2(x, y))
+	# flanc gauche (redescend vers le ventre)
+	for i in nside:
+		var t := float(i) / float(nside)
+		var bulge := sin(t * PI) * 0.20
+		pts.append(Vector2(x0 - bulge, lerpf(yt, yb, t)))
+	var cen := Vector2((x0 + x1) * 0.5, (yt + yb) * 0.5)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var poly := PackedVector2Array()
+	for p in pts:
+		poly.append(p)
+	var tris := Geometry2D.triangulate_polygon(poly)
+	if tris.is_empty():
+		# repli dégradé : éventail centroïde (même motif que _maillage_roche)
+		for i in pts.size():
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[(i + 1) % pts.size()]
+			for p in [cen, b, a]:
+				_st_vertex_nuage(st, p, yt, lh, col_haut, col_bas)
+	else:
+		# ordre inversé par triangle (comme l'éventail d'origine ;
+		# gl_compat dérive la normale du winding)
+		for i in range(0, tris.size(), 3):
+			var ia: int = tris[i]
+			var ib: int = tris[i + 1]
+			var ic: int = tris[i + 2]
+			for p in [pts[ia], pts[ic], pts[ib]]:
+				_st_vertex_nuage(st, p, yt, lh, col_haut, col_bas)
+	# jupe vers -Z, normales réorientées vers l'extérieur (même test
+	# centroïde que _maillage_roche)
+	var dz := Vector3(0.0, 0.0, -profondeur)
+	var npts := pts.size()
+	for i in npts:
+		var pa: Vector2 = pts[i]
+		var pb: Vector2 = pts[(i + 1) % npts]
+		var a3 := Vector3(pa.x, pa.y, 0.0)
+		var b3 := Vector3(pb.x, pb.y, 0.0)
+		var nrm: Vector3 = dz.cross(b3 - a3)
+		var mid2 := ((pa + pb) * 0.5) - cen
+		if Vector2(nrm.y, -nrm.x).dot(mid2) < 0.0:
+			nrm = -nrm
+		nrm = nrm.normalized()
+		var tri: Array = [a3, a3 + dz, b3, b3, a3 + dz, b3 + dz]
+		for tv in tri:
+			var p3: Vector3 = tv
+			st.set_normal(nrm)
+			st.set_color(_col_nuage(p3.y, yt, lh, col_haut, col_bas))
+			st.add_vertex(p3)
+	return st.commit()
+
+func _st_vertex_nuage(st: SurfaceTool, p: Vector2, yt: float,
+		lh: float, col_haut: Color, col_bas: Color) -> void:
+	st.set_normal(Vector3(0.0, 0.0, 1.0))
+	st.set_color(_col_nuage(p.y, yt, lh, col_haut, col_bas))
+	st.add_vertex(Vector3(p.x, p.y, 0.0))
+
+func _col_nuage(y: float, yt: float, lh: float, ch: Color,
+		cb: Color) -> Color:
+	# dégradé lissé du blanc solaire (arête) vers la pervenche ombrée
+	# (ventre) : c'est ce dégradé cuit, pas une texture, qui donne son
+	# volume au nuage.
+	var t := clampf((yt - y) / maxf(lh, 0.5), 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)
+	return ch.lerp(cb, t)
 
 # ---- piques : rangées de cônes sombres (danger lisible) ----
 
@@ -2028,27 +2317,107 @@ func _creer_piques() -> void:
 	var racine := Node3D.new()
 	racine.name = "Piques"
 	_monde.add_child(racine)
-	var mat := _mat(Utl.hc("#3a1d2e"), 0.8)
+	# LOT B — lisibilité « danger » : la couleur codée en dur #3a1d2e
+	# confondait les piques avec les silhouettes de décor du thème
+	# (captures Dents III : décor et piques illisibles). Couleurs DU
+	# THÈME : base quasi noire → pointe claire éclairée + légère
+	# émission → les piques accrochent l'œil au premier regard.
+	var theme: Dictionary = _cerveau.theme
+	var prof := Utl.hc(theme.get("prof", "#04060f"))
+	var lum := Utl.hc(theme.get("lum", "#8fb0f0"))
+	# LOT C — base mi-teinte au lieu de quasi noire : dans la capture
+	# Dents, des piques presque noires lisaient « tiges du décor ».
+	var col_base := Utl.assombrir(Utl.melanger(prof, lum, 0.35), 0.20)
+	var col_pointe := Utl.clairer(lum, 0.30)
+	var mat := _mat(Color.WHITE, 0.5)
+	mat.vertex_color_use_as_albedo = true
+	mat.emission_enabled = true
+	mat.emission = col_pointe
+	mat.emission_energy_multiplier = 0.22
+	# LOT C — point d'alerte à la pointe (miroir du cercle #e06a7a du
+	# rendu 2D, niveau.gd) : le danger se lit d'un coup d'œil et les
+	# piques ne se confondent plus avec le décor sombre du thème.
+	var col_alerte := Utl.hc("#e06a7a")
+	var mat_alerte := _mat(col_alerte, 0.6)
+	mat_alerte.emission_enabled = true
+	mat_alerte.emission = col_alerte
+	mat_alerte.emission_energy_multiplier = 0.55
+	var sph_alerte := SphereMesh.new()
+	sph_alerte.radius = 0.5
+	sph_alerte.height = 1.0
+	sph_alerte.radial_segments = 8
+	sph_alerte.rings = 5
+	# gabarit partagé : cône 4 faces, base en y=0, pointe en y=1,
+	# dégradé de couleurs par sommet (mesh unique → 1 matériau)
+	var gab := _maille_pique(col_base, col_pointe)
 	for p in _cerveau.piques:
 		var r: Rect2 = p["r"]
 		var nb := maxi(1, int(r.size.x / 10.0))
 		var pas := r.size.x / nb
+		var g0 := r.position.x * 0.113 + r.position.y * 0.37
 		var nodes: Array = []
 		for k in nb:
 			var c := MeshInstance3D.new()
-			var picos := CylinderMesh.new()
-			picos.top_radius = 0.0
-			picos.bottom_radius = pas * 0.55 / PXU
-			picos.height = r.size.y / PXU
-			picos.radial_segments = 4
-			c.mesh = picos
+			c.mesh = gab
+			var hk := Utl.hachoir(g0 + k * 7.31)
+			var hg := Utl.hachoir(g0 + k * 3.17)
+			# hauteur/épaisseur variaient jadis pas du tout → rangée
+			# « régale » ; désormais ±20 % (grappe naturelle). LOT C :
+			# largeur portée à 74-92 % du pas (le 2D dessine des triangles
+			# continus) — à 50 % la rangée égrenait en « tiges » espacées.
+			var hh := r.size.y / PXU * (0.82 + hk * 0.40)
+			var rr := pas / PXU * (0.74 + hg * 0.18)
+			c.scale = Vector3(rr, hh, rr)
 			c.position = Vector3((r.position.x + k * pas + pas * 0.5) / PXU,
-				-(r.position.y + r.size.y * 0.5) / PXU, Z_JOUEUR * 0.5)
-			c.rotation_degrees = Vector3(0.0, 45.0, 0.0)
+				-float(r.end.y) / PXU - 0.05, Z_JOUEUR * 0.5)
+			c.rotation_degrees = Vector3(0.0, 45.0 + hk * 30.0,
+				(hg - 0.5) * 7.0)
 			c.material_override = mat
 			racine.add_child(c)
 			nodes.append(c)
+			# point d'alerte émissif à la pointe (même groupe « nodes » :
+			# il se cache avec la rangée quand la ronce est coupée)
+			var dot := MeshInstance3D.new()
+			dot.mesh = sph_alerte
+			dot.scale = Vector3.ONE * 0.34
+			dot.position = Vector3(c.position.x, c.position.y + hh, c.position.z)
+			dot.material_override = mat_alerte
+			dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			racine.add_child(dot)
+			nodes.append(dot)
 		_piques3d.append({"nodes": nodes, "coupe": String(p.get("coupe", ""))})
+
+func _maille_pique(col_base: Color, col_pointe: Color) -> ArrayMesh:
+	# cône 4 faces (pyramide) : base carrée y=0, pointe y=1 ; couleurs
+	# par sommet → dégradé sombre→clair cuit une fois pour tout le niveau
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rad := 0.5
+	var base_pts: Array = [
+		Vector3(rad, 0.0, 0.0), Vector3(0.0, 0.0, rad),
+		Vector3(-rad, 0.0, 0.0), Vector3(0.0, 0.0, -rad)]
+	var apex := Vector3(0.0, 1.0, 0.0)
+	for i in 4:
+		var a: Vector3 = base_pts[i]
+		var b: Vector3 = base_pts[(i + 1) % 4]
+		# flanc (pointe) : normale outward
+		var nrm := a.cross(b - a).normalized()
+		st.set_normal(nrm)
+		st.set_color(col_base)
+		st.add_vertex(a)
+		st.set_color(col_base)
+		st.add_vertex(b)
+		st.set_color(col_pointe)
+		st.add_vertex(apex)
+		# socle (y=0, vers le bas) — vue de dessous seulement
+		st.set_normal(Vector3(0.0, -1.0, 0.0))
+		st.set_color(col_base)
+		st.add_vertex(a)
+		st.set_color(col_base)
+		st.add_vertex(Vector3(0.0, 0.0, 0.0))
+		st.set_color(col_base)
+		st.add_vertex(b)
+	return st.commit()
 
 # ---- haricots dorés : fève émissive + halo, flottement phase 3 ----
 
@@ -2309,116 +2678,6 @@ func _creer_spores_ambiantes() -> void:
 			# lisibilité : halo trop petit/discret noyait dans la roche
 			"sc": 0.38 + Utl.hachoir(g * 8.9) * 0.42,
 			"col": or_col if Utl.hachoir(g * 10.1) > 0.35 else cy_col})
-
-# LOT A — ombre du ventre des dalles nuage : quad dégradé (alpha 0→0,38
-# vers le bas) ancré sous le bas de chaque solide, z=+0,02, un seul mesh
-# alpha pour tout le niveau. Modèle le volume d'un nuage (ventre à
-# l'ombre) là où les strates géologiques n'avaient aucun sens.
-func _ombre_douce_nuage(racine: Node3D, col: Color) -> void:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var c0 := Utl.assombrir(col, 0.55)
-	for s in _cerveau.solides:
-		var r: Rect2 = s["r"]
-		var x0 := r.position.x / PXU
-		var x1 := r.end.x / PXU
-		var yb := -r.end.y / PXU
-		var h := 0.55
-		var za := 0.02
-		var ct := Color(c0.r, c0.g, c0.b, 0.0)
-		var cbt := Color(c0.r, c0.g, c0.b, 0.38)
-		st.set_color(ct)
-		st.add_vertex(Vector3(x0, yb + h, za))
-		st.set_color(cbt)
-		st.add_vertex(Vector3(x0, yb - 0.15, za))
-		st.set_color(cbt)
-		st.add_vertex(Vector3(x1, yb - 0.15, za))
-		st.set_color(ct)
-		st.add_vertex(Vector3(x0, yb + h, za))
-		st.set_color(cbt)
-		st.add_vertex(Vector3(x1, yb - 0.15, za))
-		st.set_color(ct)
-		st.add_vertex(Vector3(x1, yb + h, za))
-	var mi := MeshInstance3D.new()
-	mi.name = "OmbreNuage3D"
-	mi.mesh = st.commit()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	racine.add_child(mi)
-
-# LOT A2 — poufs de nuage : sphères (MultiMesh, 1 draw call) le long du
-# BAS et aux BOUTS de chaque dalle nuage, z < 0 (derrière le plan de jeu
-# z=0,6, dans la profondeur de la dalle). La surface supérieure reste
-# PLATE (lisibilité/jouabilité : la boîte AABB du cerveau 2D fait foi) ;
-# le volume vient de ces bolles qui débordent du rectangle — c'est ce
-# qui fait lire « nuage » au lieu de « boîte blanche ».
-func _poufs_nuage(racine: Node3D, col_corps: Color) -> void:
-	var sph := SphereMesh.new()
-	sph.radius = 1.0
-	sph.height = 2.0
-	sph.radial_segments = 10
-	sph.rings = 6
-	var mat := StandardMaterial3D.new()
-	mat.roughness = 1.0
-	mat.vertex_color_use_as_albedo = true
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	# léger auto-éclairage : sous la lumière rasante du niveau les
-	# sphères shadées rendaient gris sale ; le nuage doit rester blanc
-	mat.emission_enabled = true
-	mat.emission = Color(0.92, 0.94, 1.0)
-	mat.emission_energy_multiplier = 0.30
-	var col_blanc := Color(1.0, 1.0, 1.0)
-	var col_lav := Utl.hc("#c3cef0")
-	var poses: Array = []
-	for s in _cerveau.solides:
-		var r: Rect2 = s["r"]
-		var x0 := r.position.x / PXU
-		var x1 := r.end.x / PXU
-		var yb := -r.end.y / PXU
-		var g0 := r.position.x * 0.37 + r.position.y * 0.113
-		# bas de la dalle : rangée de bolles débordant légèrement
-		var x := x0 + 0.25
-		var j := 0
-		var rad := 0.5
-		while x < x1 - 0.05:
-			rad = 0.70 + Utl.hachoir(g0 + j * 3.1) * 0.45
-			poses.append([Vector3(x, yb - rad * 0.30,
-				-0.15 - Utl.hachoir(j * 5.9) * 0.30),
-				Vector3(rad * 1.25, rad, rad),
-				Utl.melanger(col_blanc, col_lav,
-					0.05 + Utl.hachoir(j * 7.7 + g0) * 0.30)])
-			x += rad * 1.05
-			j += 1
-		# extrémités : pile de 3 bolles arrondit les coins
-		for cote in [0, 1]:
-			var xe := x0 if cote == 0 else x1
-			var dir := -1.0 if cote == 0 else 1.0
-			for k in 3:
-				var rk := 0.85 - k * 0.20 + Utl.hachoir(g0 + cote * 11.0 + k) * 0.15
-				poses.append([Vector3(xe + dir * rk * 0.45,
-						yb - rk * 0.30 - k * 0.45,
-						-0.40 + k * 0.12),
-						Vector3(rk, rk * 0.85, rk),
-						Utl.melanger(col_blanc, col_lav, 0.18 + k * 0.12)])
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.instance_count = poses.size()
-	for i in poses.size():
-		var p: Array = poses[i]
-		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(p[1]), p[0]))
-		mm.set_instance_color(i, Color(p[2].r, p[2].g, p[2].b, 1.0))
-	var mi := MultiMeshInstance3D.new()
-	mi.name = "PoufsNuage3D"
-	mi.multimesh = mm
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	racine.add_child(mi)
 
 # LOT A3 — strate douce : bande ondulée (sinus le long de x) à bords
 # verticaux en dégradé d'alpha (0 → a1 → 0), en 6 segments. Remplace
