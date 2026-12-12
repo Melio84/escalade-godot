@@ -1670,7 +1670,14 @@ func _y_profil(x: float, fallback: float) -> float:
 		return fallback
 	if not bool(_prof_ok[i]) or not bool(_prof_ok[i + 1]):
 		return fallback
-	return lerpf(float(_prof_h[i]), float(_prof_h[i + 1]), f - float(i))
+	var base := lerpf(float(_prof_h[i]), float(_prof_h[i + 1]), f - float(i))
+	# LOT F — onduulation longue de la crête : la ligne d'arête parfaitement
+	# droite d'un Rect2 long lisait « barre horizontale » (captures LOT 5,
+	# Éveil/Vent). Deux sinusoïdes lentes (λ ≈ 13 et 27 u, ±0,26 u au total,
+	# soit ~5 px) cassent la règle sans déporter la marche AABB — la roche,
+	# le liseré et les props partagent ce même champ, tout reste aligné.
+	var ond := sin(x * 0.47 + 1.7) * 0.16 + sin(x * 0.23 - 0.6) * 0.10
+	return base + ond
 
 
 func _y_profil_solide(x: float, yt: float) -> float:
@@ -1733,8 +1740,10 @@ func _creer_lisere(racine: Node3D, mat: StandardMaterial3D,
 			var ybb := _y_profil_solide(xb, ya) + db.y
 			var xaa := xa + da.x
 			var xbb := xb + db.x
-			var ea := 0.34 + _bruit_lisse(Vector2(xa, 0.0), 5.3) * 0.46
-			var eb := 0.34 + _bruit_lisse(Vector2(xb, 0.0), 5.3) * 0.46
+			# LOT F — épaisseur très variable (0,24-1,10 u) : la bande
+			# d'arête trop régulière lisait « barre horizontale » (Vent).
+			var ea := 0.24 + _bruit_lisse(Vector2(xa, 0.0), 5.3) * 0.86
+			var eb := 0.24 + _bruit_lisse(Vector2(xb, 0.0), 5.3) * 0.86
 			# face avant (+Z) : winding inversé — gl_compat dérive la
 			# normale du winding et [TL, BL, BR] donnait une normale -Z
 			st.set_color(c_top)
@@ -2071,6 +2080,11 @@ func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
 		var pp := Vector2(x, _y_profil_solide(x, yt))
 		pts.append(pp + _dep_roche(pp))
 	_bord(pts, Vector2(x0, yt0), Vector2(x0, yb), pas)
+	# LOT F — arrondi des coins : 2 passes Chaikin sur le polygone. Une
+	# ligne droite reste droite (le profil de crête n'est pas touché) mais
+	# les coins vifs pilier→crête et pilier→ventre s'arrondissent →
+	# silhouette organique au lieu du gabarit rectangulaire.
+	pts = _chaikin(pts, 2)
 	var cen := Vector2((x0 + x1) * 0.5, (yt + yb) * 0.5)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -2159,6 +2173,13 @@ func _dep_roche(p: Vector2) -> Vector2:
 	var nx := (_bruit_lisse(p, 3.1) - 0.5) * 0.50
 	nx += sin(p.y * 0.38 + 1.3) * 0.42
 	nx += sin(p.y * 0.16 + p.x * 0.05 - 0.7) * 0.34
+	# LOT F — flancs ondulés : les sinusoïdes existantes (λ ≈ 16-39 u)
+	# variaient trop lentement sur la hauteur d'un pilier → flancs quasi
+	# droits (« formes trop carrées », captures LOT 5). Deux termes plus
+	# rapides (λ ≈ 6,6 et 3,7 u) donnent 2-3 renflements par pilier.
+	# Champ toujours ancré au monde → continuité entre colonnes voisines.
+	nx += sin(p.y * 0.95 + 2.1 + p.x * 0.07) * 0.24
+	nx += sin(p.y * 1.70 - 0.9 - p.x * 0.11) * 0.12
 	var ny := -_bruit_lisse(p, 7.7) * 0.30
 	return Vector2(nx, ny)
 
@@ -2169,6 +2190,23 @@ func _dep_roche(p: Vector2) -> Vector2:
 func _dep_dalle_basse(p: Vector2, x0: float, x1: float) -> Vector2:
 	var w := _fenetre_bord(p.x, x0, x1, 1.6)
 	return Vector2(0.0, (_bruit_lisse(p, 13.7) - 0.30) * 0.85 * w)
+
+# LOT F — lissage de Chaikin : remplace chaque segment par ses points
+# aux 1/4 et 3/4. Les lignes droites sont invariantes (seuls les coins
+# et les courbes vives s'arrondissent) — utilisée pour organiser les
+# silhouettes rocheuses et nuageuses sans toucher à la crête praticable.
+func _chaikin(pts: Array, iters: int = 1) -> Array:
+	var out: Array = pts
+	for _k in iters:
+		var res: Array = []
+		var n := out.size()
+		for i in n:
+			var a: Vector2 = out[i]
+			var b: Vector2 = out[(i + 1) % n]
+			res.append(a.lerp(b, 0.25))
+			res.append(a.lerp(b, 0.75))
+		out = res
+	return out
 
 func _fenetre_bord(x: float, xa: float, xb: float, lg: float) -> float:
 	var d := minf(x - xa, xb - x)
@@ -2244,10 +2282,13 @@ func _maillage_nuage(r: Rect2, profondeur: float, col_haut: Color,
 	# LOT E — graine déterministe par dalle (position monde) : chaque
 	# dalle nuage a sa propre silhouette au lieu d'un gabarit répété
 	var graine := fmod(r.position.x * 0.137 + r.position.y * 0.079, 11.0)
-	# ventre : le bord bas remonte vers le haut (nuage « ballonneux »),
-	# fondu smoothstep aux extrémités → les coins restent attachés aux
-	# flancs sans encoche. LOT E — deux octaves de lobes (grosses
-	# boules + molettes) : le ventre unique lisait « demi-cercle plat ».
+	# LOT F — nuages bouffants : le ventre pend maintenant SOUS le Rect2
+	# (ext, borné par l'épaisseur de la dalle) au lieu de ne remonter
+	# qu'au-dessus de yb — sur une dalle mince, ventre + arête se
+	# recroquevillaient en « tube dentifrice » (capture LOT 5 IV).
+	# Lobes plus profonds (n1*0,85 + n2*0,45) → gros bouliers de
+	# cumulus sous la surface de marche, fondu smoothstep aux extrémités.
+	var ext := clampf(0.55 + lh * 0.35, 0.55, 1.60)
 	var nbot := maxi(8, int((x1 - x0) / (pas * 0.7)))
 	for i in nbot:
 		var x := lerpf(x0, x1, float(i) / float(nbot))
@@ -2255,30 +2296,44 @@ func _maillage_nuage(r: Rect2, profondeur: float, col_haut: Color,
 		var n1 := _bruit_lisse(Vector2(x, yb) + Vector2(graine * 17.0, 0.0), 23.7)
 		var n2 := _bruit_lisse(Vector2(x * 1.9, yb * 1.9)
 				+ Vector2(graine * 29.0, 7.0), 47.3)
-		var y := yb + w * (0.14 + n1 * 0.52 + n2 * 0.34)
+		# LOT F — 3e octave : bouliers moyens entre le gros volume et le
+		# grain — le ventre lit « cumulus » au lieu de « coulure ».
+		var n3 := _bruit_lisse(Vector2(x * 3.4, yb * 3.4)
+				+ Vector2(graine * 13.0, 19.0), 67.7)
+		var y := yb - ext * w + w * (n1 * 1.15 + n2 * 0.55 + n3 * 0.40)
 		pts.append(Vector2(x, y))
 	# flanc droit : bulbe vers l'extérieur, module par le bruit (LOT E —
 	# renflement asymétrique au lieu d'un arc de cercle régulier)
-	var nside := maxi(4, int(lh / (pas * 0.7)))
+	var nside := maxi(4, int((lh + ext) / (pas * 0.7)))
 	for i in nside:
 		var t := float(i) / float(nside)
-		var bulge := sin(t * PI) * (0.18 + 0.14 * _bruit_lisse(
+		# LOT F — extrémités arrondies : bulbe plus ample (0,26 + 0,20)
+		# pour que les bouts du nuage s'émussent en capot au lieu d'être
+		# coupés à la verticale.
+		var bulge := sin(t * PI) * (0.30 + 0.24 * _bruit_lisse(
 				Vector2(x1 * 0.8 + graine * 5.0, lerpf(yb, yt, t)), 53.1))
-		pts.append(Vector2(x1 + bulge, lerpf(yb, yt, t)))
-	# arête supérieure : micro-ondulation seulement (±0,08 u) — la surface
-	# de marche AABB doit rester lisible
-	var ntop := maxi(6, int((x1 - x0) / pas))
+		pts.append(Vector2(x1 + bulge, lerpf(yb - ext * 0.6, yt, t)))
+	# LOT F — arête bouffante : boules de duvet vers le HAUT uniquement
+	# (jamais sous yt) — la surface de marche AABB reste la plus haute
+	# possible et le joueur « s'enfonce » dans le duvet, ce qui casse
+	# l'arête droite « barre » sans déporter la marche.
+	var ntop := maxi(6, int((x1 - x0) / (pas * 0.7)))
 	for i in ntop:
 		var x := lerpf(x1, x0, float(i) / float(ntop))
-		var y := yt + (_bruit_lisse(Vector2(x, yt), 31.9) - 0.5) * 0.16
+		var boules := maxf(0.0, _bruit_lisse(Vector2(x * 1.7, yt * 1.7)
+				+ Vector2(graine * 7.0, 3.0), 41.1) - 0.22) * 0.95
+		var micro := (_bruit_lisse(Vector2(x, yt), 31.9) - 0.5) * 0.10
+		var y := yt + boules + micro
 		pts.append(Vector2(x, y))
 	# flanc gauche (redescend vers le ventre) — bruit décalé : les deux
 	# flancs ne sont plus des copies miroir (LOT E)
 	for i in nside:
 		var t := float(i) / float(nside)
-		var bulge := sin(t * PI) * (0.18 + 0.14 * _bruit_lisse(
+		var bulge := sin(t * PI) * (0.30 + 0.24 * _bruit_lisse(
 				Vector2(x0 * 0.8 - graine * 9.0, lerpf(yb, yt, t)), 61.7))
-		pts.append(Vector2(x0 - bulge, lerpf(yt, yb, t)))
+		pts.append(Vector2(x0 - bulge, lerpf(yt, yb - ext * 0.6, t)))
+	# LOT F — une passe Chaikin adoucit les jonctions ventre/flancs.
+	pts = _chaikin(pts, 1)
 	var cen := Vector2((x0 + x1) * 0.5, (yt + yb) * 0.5)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -2344,6 +2399,11 @@ func _col_nuage(y: float, yt: float, lh: float, ch: Color,
 	var sous := yt - y
 	if sous < 0.45:
 		c = c.lerp(Utl.hc("#ffe9c9"), 0.24 * (1.0 - sous / 0.45))
+	# LOT F — ombre de ventre renforcée : sur le ciel clair d'Aube (captures
+	# LOT 5-6, IV) le dégradé existant restait pales → la dalle lisait
+	# « barre ». Le ventre tire vers un pervenche profond pour que le
+	# volume du cumulus se lise contre le ciel.
+	c = c.lerp(Utl.hc("#8098cc"), t * t * 0.55)
 	return c
 
 # ---- piques : rangées de cônes sombres (danger lisible) ----
@@ -2372,11 +2432,24 @@ func _creer_piques() -> void:
 	# LOT C — point d'alerte à la pointe (miroir du cercle #e06a7a du
 	# rendu 2D, niveau.gd) : le danger se lit d'un coup d'œil et les
 	# piques ne se confondent plus avec le décor sombre du thème.
-	var col_alerte := Utl.hc("#e06a7a")
+	var col_alerte := Utl.hc("#f2414f")
 	var mat_alerte := _mat(col_alerte, 0.6)
 	mat_alerte.emission_enabled = true
 	mat_alerte.emission = col_alerte
 	mat_alerte.emission_energy_multiplier = 0.55
+	# LOT F — contours rouges des piques (demande DA) : technique
+	# « inverted hull » — duplicata du cône agrandi, faces AVANT effacées
+	# (cull_mode CULL_FRONT), rouge uni non éclairé + légère émission :
+	# seul liseré rouge du contour reste visible autour de chaque pic,
+	# lisible d'un coup d'œil sur tous les thèmes (dont Dents, trop
+	# sombre pour les piques quasi noires).
+	var mat_contour := StandardMaterial3D.new()
+	mat_contour.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_contour.albedo_color = Utl.hc("#e8323f")
+	mat_contour.cull_mode = BaseMaterial3D.CULL_FRONT
+	mat_contour.emission_enabled = true
+	mat_contour.emission = Utl.hc("#e8323f")
+	mat_contour.emission_energy_multiplier = 0.25
 	var sph_alerte := SphereMesh.new()
 	sph_alerte.radius = 0.5
 	sph_alerte.height = 1.0
@@ -2410,12 +2483,26 @@ func _creer_piques() -> void:
 			c.material_override = mat
 			racine.add_child(c)
 			nodes.append(c)
+			# LOT F — coque rouge inversée : même gabarit, agrandi ~38 % en
+			# plan / 16 % en hauteur depuis la base, faces avant effacées →
+			# liseré rouge autour du cône (même groupe « nodes » : il suit
+			# la coupe de la ronce).
+			var co := MeshInstance3D.new()
+			co.mesh = gab
+			co.scale = Vector3(rr * 1.38, hh * 1.16, rr * 1.38)
+			co.position = c.position
+			co.rotation_degrees = c.rotation_degrees
+			co.material_override = mat_contour
+			co.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			racine.add_child(co)
+			nodes.append(co)
 			# point d'alerte émissif à la pointe (même groupe « nodes » :
 			# il se cache avec la rangée quand la ronce est coupée)
 			var dot := MeshInstance3D.new()
 			dot.mesh = sph_alerte
 			dot.scale = Vector3.ONE * 0.34
-			dot.position = Vector3(c.position.x, c.position.y + hh, c.position.z)
+			dot.position = Vector3(c.position.x,
+				c.position.y + hh * 1.16 + 0.10, c.position.z)
 			dot.material_override = mat_alerte
 			dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			racine.add_child(dot)
