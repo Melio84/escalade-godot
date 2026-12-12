@@ -42,6 +42,8 @@ var t_saut_demo := 0.0
 var t_dash_demo := 3.0        # démo : cadence du dash automatique (captures)
 var rendu_force := ""      # --rendu=2d|25d : force le mode de rendu (captures/tests)
 var zoom_debug := 0.0      # --zoom=N : divise la size caméra ortho (captures gros plan)
+var liste_noeuds := false  # --liste-noeuds : dump des nœuds 3D visibles (diagnostic DA)
+var masquer_noms: Array = []  # --masquer=a,b : masque les nœuds dont le nom contient a/b (diagnostic DA)
 var _mode_rendu := "2d"    # mode de rendu du nœud de niveau courant
 
 var _niveau: Node
@@ -73,6 +75,12 @@ func _ready() -> void:
 			rendu_force = a.substr("--rendu=".length())
 		elif a.begins_with("--zoom="):
 			zoom_debug = float(a.substr("--zoom=".length()))
+		elif a == "--liste-noeuds":
+			liste_noeuds = true
+		elif a.begins_with("--masquer="):
+			for nom in a.substr("--masquer=".length()).split(","):
+				if nom != "":
+					masquer_noms.append(nom)
 		elif a == "--test-bug-selection":
 			test_bug_selection = true
 
@@ -129,6 +137,22 @@ func _ready() -> void:
 			if p.size() == 2:
 				_niveau.placer_joueur_debug(float(p[0]), float(p[1]))
 
+		# diagnostic DA : masquer des nœuds par nom (élimination binaire
+		# des sources d'artefacts visuels, ex. ovales bleus niveau IV)
+		if not masquer_noms.is_empty():
+			var caches := 0
+			var noms_caches: Array = []
+			for n in _niveau.find_children("*", "Node", true, false):
+				for motif in masquer_noms:
+					if String(n.name).contains(String(motif)):
+						n.visible = false
+						caches += 1
+						noms_caches.append(String(n.name))
+						break
+			print("MASQ motifs=", masquer_noms, " caches=", caches, " ", noms_caches)
+			if OS.get_environment("JAKOBOU_DEBUG_245") != "":
+				get_tree().create_timer(1.7).timeout.connect(_dbg245)
+
 		# éveil des plans de haricot (captures du checkpoint éveillé)
 		if veille_plans:
 			for plan in _niveau.plans:
@@ -138,6 +162,12 @@ func _ready() -> void:
 		# mode démo : le joueur court à droite et saute au bord des plateformes
 		if demo:
 			Entrees.debug_enfonce = {"droite": true, "saut": false}
+
+		# diagnostic DA : lister les nœuds 3D visibles (classe, position,
+		# matériau) puis quitter — identification sans capture d'objets
+		# suspects (ex. ovales bleus inconnus, niveau IV).
+		if liste_noeuds:
+			get_tree().create_timer(2.0).timeout.connect(_dump_noeuds_3d)
 	else:
 		# ---- MENU principal ----
 		etat_session = "menu"
@@ -152,6 +182,55 @@ func _ready() -> void:
 			menu.ouvrir_ecran(ecran_debug)
 		if test_bug_selection:
 			_scenario_bug_selection()
+
+func _dbg245() -> void:
+	for n in _niveau.find_children("*", "Node", true, false):
+		if String(n.name).contains("245"):
+			print("DBG245 t1.7 ", n.get_class(), " ", n.name, " pos=", n.global_transform.origin, " visible=", n.visible)
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		print("DBG245 cam=", cam.global_transform.origin)
+
+func _dump_noeuds_3d() -> void:
+	print("DIAG-NODES debut")
+	for n in _niveau.find_children("*", "Node3D", true, false):
+		var noeud := n as Node3D
+		if not noeud.visible:
+			continue
+		# nœud parent masqué → tout l'enfant est invisible
+		var parent := noeud.get_parent()
+		var masque := false
+		while parent != null:
+			if parent is CanvasItem and not (parent as CanvasItem).visible:
+				masque = true
+				break
+			parent = parent.get_parent()
+		if masque:
+			continue
+		var o := noeud.global_transform.origin
+		var ligne := noeud.get_class() + " '" + noeud.name + "' pos=" \
+			+ str(Vector3i(roundi(o.x), roundi(o.y), roundi(o.z)))
+		var mat: Material = null
+		if noeud is MeshInstance3D:
+			var mi := noeud as MeshInstance3D
+			if mi.mesh != null:
+				ligne += " mesh=" + mi.mesh.get_class()
+			mat = mi.material_override
+		if noeud is MultiMeshInstance3D:
+			ligne += " [MultiMesh]"
+			mat = (noeud as MultiMeshInstance3D).material_override
+		elif noeud is Sprite3D:
+			mat = (noeud as Sprite3D).material_override
+		if mat is StandardMaterial3D:
+			var sm := mat as StandardMaterial3D
+			var c := sm.albedo_color
+			ligne += " albedo=" + str(Vector4i(roundi(c.r * 255.0), \
+				roundi(c.g * 255.0), roundi(c.b * 255.0), \
+				roundi(c.a * 255.0))) \
+				+ " tex=" + str(sm.albedo_texture != null)
+		print(ligne)
+	print("DIAG-NODES fin")
+	get_tree().quit()
 
 # Diagnostic du bug « écran vide après avoir fini un niveau » :
 # menu → sélection → lancer un niveau → finir (bilan) → retour menu → sélection.

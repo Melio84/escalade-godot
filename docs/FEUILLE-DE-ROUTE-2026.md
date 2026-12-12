@@ -1177,3 +1177,26 @@ vignette, tester gl_compat d'abord) ; D caméra perspective (à valider).
 NOTÉreste : l'arrière-plan d'Éveil reste constitué de blocs rectangulaires
 (le « mur » de falaise 3D + reliefs peints) — chantier détourage reliefs /
 refonte par SECTEUR (note utilisateur plus haut).
+
+FAIT — LOT A2 (2026-12-12, `scripts/niveau_3d.gd`, `assets/fonds/nuage/*`,
+`scripts/main.gd` diagnostics) — « trous dans les structures » niveau IV :
+1. Craquelures sombres des fonds nuage (relief_loin/milieu) : contours
+   brun foncé inpaintés (PNG), validé en capture. Backups *_v1old.
+2. Ovales bleu acier (RGB ~75,133,190) : diagnostic par élimination
+   binaire (--masquer= dans main.gd) → nœud @MeshInstance3D@245 = sphère
+   de haricot ; test décisif cast_shadow OFF → ovale supprimé (814 px →
+   17 px). C'était l'OMBRE PORTÉE des fèves/halos projetée sur les
+   dalles. FIX : cast_shadow OFF sur feve + halo (_creer_haricots) —
+   les collectibles flottants ne projettent plus d'ombre (tous niveaux).
+3. Plateformes en forme de nuage : `_poufs_nuage` — MultiMesh sphères
+   (1 draw call) en bolles le long du BAS + piles aux BOUTS de chaque
+   dalle, z dans la profondeur de la dalle, couleurs blanc→lavande par
+   instance. Surface supérieure PLATE (lisibilité/jouabilité préservée).
+4. Contraste « niveau trop clair » : corps nuage clairer 0,55 → 0,38 +
+   melange 22 % vers #8fb0e0 — les dalles se détachent du ciel blanc.
+5. Outils diagnostic main.gd (gardés) : --masquer=motifs, --liste-noeuds,
+   _dbg245 derrière JAKOBOU_DEBUG_245.
+
+Validation : captures dbg22→dbg25 (fix ovale, poufs, contraste, vue
+haute sans trous) + non-régression reg_A2_{eveil,vent,dents} — zéro
+erreur script, niveaux I-III inchangés.

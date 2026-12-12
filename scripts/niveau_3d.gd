@@ -1162,7 +1162,11 @@ func _creer_terrains(theme: Dictionary) -> void:
 	var rough := 0.95
 	match style:
 		"nuage":
-			col_corps = Utl.clairer(col_corps, 0.55)
+			# LOT A2 — 0,55 lavait les dalles dans un ciel quasi blanc ;
+			# 0,38 + bleuite conserve le volume nuageux mais détache la
+			# dalle du fond (demande utilisateur : « niveau un peu clair »).
+			col_corps = Utl.melanger(Utl.clairer(col_corps, 0.38),
+				Utl.hc("#8fb0e0"), 0.22)
 			rough = 1.0
 		"neige":
 			col_corps = Utl.melanger(col_corps, Color("#d8f0ff"), 0.4)
@@ -1314,6 +1318,7 @@ func _creer_terrains(theme: Dictionary) -> void:
 		# rectangles 2D plats (capture IV). L'ombre sous la dalle modelle
 		# le volume.
 		_ombre_douce_nuage(racine, col_corps)
+		_poufs_nuage(racine, col_corps)
 	_creer_props(racine, mat_org, mat_corps, liserets)
 	# détail de surface des masses : strates, fissures, éclats — le
 	# « plat » des gros blocs venait de leur couleur uniforme ; le détail
@@ -2074,11 +2079,15 @@ func _creer_haricots() -> void:
 		feve.mesh = sph
 		feve.scale = Vector3(1.9, 1.2, 1.2)
 		feve.material_override = mat_or
+		# Les fèves flottantes ne projettent pas d'ombre : leur ombre sur les dalles
+		# derrière créait des ovales bleu acier (bug niveau IV, voir FEUILLE-DE-ROUTE Lot A2).
+		feve.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		noeud.add_child(feve)
 		var halo := MeshInstance3D.new()
 		halo.mesh = Tex3DScript.quad(5.2, 5.2)
 		halo.material_override = mat_halo
 		halo.position = Vector3(0.0, 0.0, -0.3)
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		noeud.add_child(halo)
 		_haricots3d.append({"node": noeud, "donnee": h, "pris_t": -1.0,
 			"halo": halo})
@@ -2346,6 +2355,70 @@ func _ombre_douce_nuage(racine: Node3D, col: Color) -> void:
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.vertex_color_use_as_albedo = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	racine.add_child(mi)
+
+# LOT A2 — poufs de nuage : sphères (MultiMesh, 1 draw call) le long du
+# BAS et aux BOUTS de chaque dalle nuage, z < 0 (derrière le plan de jeu
+# z=0,6, dans la profondeur de la dalle). La surface supérieure reste
+# PLATE (lisibilité/jouabilité : la boîte AABB du cerveau 2D fait foi) ;
+# le volume vient de ces bolles qui débordent du rectangle — c'est ce
+# qui fait lire « nuage » au lieu de « boîte blanche ».
+func _poufs_nuage(racine: Node3D, col_corps: Color) -> void:
+	var sph := SphereMesh.new()
+	sph.radius = 1.0
+	sph.height = 2.0
+	sph.radial_segments = 10
+	sph.rings = 6
+	var mat := StandardMaterial3D.new()
+	mat.roughness = 1.0
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var col_blanc := Color(1.0, 1.0, 1.0)
+	var col_lav := Utl.hc("#b9c6ec")
+	var poses: Array = []
+	for s in _cerveau.solides:
+		var r: Rect2 = s["r"]
+		var x0 := r.position.x / PXU
+		var x1 := r.end.x / PXU
+		var yb := -r.end.y / PXU
+		var g0 := r.position.x * 0.37 + r.position.y * 0.113
+		# bas de la dalle : rangée de bolles débordant légèrement
+		var x := x0 + 0.25
+		var j := 0
+		var rad := 0.5
+		while x < x1 - 0.05:
+			rad = 0.42 + Utl.hachoir(g0 + j * 3.1) * 0.34
+			poses.append([Vector3(x, yb - rad * 0.30,
+				-0.10 - Utl.hachoir(j * 5.9) * 0.25),
+				Vector3(rad * 1.30, rad, rad),
+				Utl.melanger(col_blanc, col_lav,
+					Utl.hachoir(j * 7.7 + g0) * 0.55)])
+			x += rad * 1.05
+			j += 1
+		# extrémités : pile de 3 bolles arrondit les coins
+		for cote in [0, 1]:
+			var xe := x0 if cote == 0 else x1
+			var dir := -1.0 if cote == 0 else 1.0
+			for k in 3:
+				var rk := 0.55 - k * 0.13 + Utl.hachoir(g0 + cote * 11.0 + k) * 0.12
+				poses.append([Vector3(xe + dir * rk * 0.35,
+						yb - rk * 0.25 - k * 0.28,
+						-0.35 + k * 0.12),
+						Vector3(rk, rk * 0.85, rk),
+						Utl.melanger(col_blanc, col_lav, 0.35 + k * 0.18)])
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.instance_count = poses.size()
+	for i in poses.size():
+		var p: Array = poses[i]
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(p[1]), p[0]))
+		mm.set_instance_color(i, Color(p[2].r, p[2].g, p[2].b, 1.0))
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "PoufsNuage3D"
+	mi.multimesh = mm
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	racine.add_child(mi)
