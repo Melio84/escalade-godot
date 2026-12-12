@@ -71,6 +71,8 @@ var _t_fant := 0.0             # cadence des afterimages de dash
 var _t_pds_dash := 0.0         # cadence des foulées de dash
 
 var _phase := 0.0              # phase du cycle de course (distance)
+var _planches: Dictionary = {} # nom → Sprite3D pleine silhouette (mode planches)
+var _plan_active := ""         # planche affichée ("" = rig couches idle)
 var _w_run := 0.0              # poids pose course (0 idle → 1 course)
 var _w_air := 0.0              # poids pose aérienne
 var _w_dash := 0.0             # poids pose dash
@@ -89,9 +91,68 @@ func construire(joueur_2d: Node2D) -> void:
 	_hanche = _os(_racine, Vector3(0.0, Y_HANCHE, 0.0), "Hanche")
 	_torse_p = _os(_hanche, Vector3.ZERO, "TorseP")
 	_construire_pieces()
+	_construire_planches()
 	_creer_ombre()
 	_creer_poussiere()
 	_maj_position()
+
+# ============================================================
+# Mode « planches » : PNG pleine silhouette détourés (déc. 2026,
+# assets/jacques/poses/) affichés un par un selon l'état, à la place
+# du rig en couches (masqué via _hanche.visible). Ancres_x pré-calculées
+# (centroïde de contact au sol pour les poses appuyées, centroïde global
+# pour les aériennes) — le torse ne « saute » pas au changement de frame
+# du cycle de course. Échelle : hauteur monde par planche, calibrée sur
+# la stature debout (~2,45 u) quelle que soit la résolution source.
+# ============================================================
+
+const PLANCHE := "res://assets/jacques/poses/"
+# [fichier, hauteur monde u, ancre x (fraction de la largeur), true = contact pieds]
+const PLANCHES_DEF := [
+	["run_a.png", 2.43, 0.8801, true],
+	["run_b.png", 2.46, 0.1481, true],
+	["run_c.png", 2.44, 0.3001, true],
+	["run_d.png", 2.45, 0.8500, true],
+	["dash.png",  2.41, 0.1182, true],
+	["land.png",  2.27, 0.4924, true],
+	["hurt.png",  2.47, 0.4976, true],
+	["jump.png",  2.24, 0.5062, false],
+	["fall.png",  2.07, 0.4171, false],
+]
+
+func _construire_planches() -> void:
+	var noeud := Node3D.new()
+	noeud.name = "Planches"
+	_racine.add_child(noeud)
+	for d in PLANCHES_DEF:
+		var tex: Texture2D = load(PLANCHE + String(d[0]))
+		var ps := float(d[1]) / float(tex.get_height())
+		var s := Sprite3D.new()
+		s.texture = tex
+		s.pixel_size = ps
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_texture = tex
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+		s.material_override = mat
+		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		s.position = Vector3(
+			(0.5 - float(d[2])) * float(tex.get_width()) * ps,
+			float(tex.get_height()) * ps * 0.5, 0.02)
+		s.visible = false
+		noeud.add_child(s)
+		_planches[String(d[0]).trim_suffix(".png")] = s
+		_pieces.append({"s": s, "col": Color(1.0, 1.0, 1.0)})
+
+func _afficher_planche(nom: String) -> void:
+	if nom == _plan_active:
+		return
+	_plan_active = nom
+	_hanche.visible = nom == ""
+	for cle in _planches:
+		(_planches[cle] as Sprite3D).visible = (cle == nom)
 
 func _os(parent: Node3D, pos: Vector3, nom: String) -> Node3D:
 	var n := Node3D.new()
@@ -394,6 +455,17 @@ func _maj_poussiere(delta: float) -> void:
 # se dissolvent — traînée de vitesse lisible.
 # ============================================================
 
+# NOTE : Node.duplicate() de Godot 4 est PROFOND (copie les enfants) —
+# un seul duplicate suffit. En revanche find_children() renvoyait 0 sur
+# l'arbre dupliqué (bug constaté dash déc. 2026 : fantômes rendus en
+# couleurs normales au lieu du fantôme bleu) → collecte MANUELLE
+# récursive des Sprite3D pour teinter la copie.
+func _sprites_de(n: Node, out: Array) -> void:
+	if n is Sprite3D:
+		out.append(n)
+	for c in n.get_children():
+		_sprites_de(c, out)
+
 func _pose_fantome() -> void:
 	if _fantomes.size() > 5:
 		var vieux: Dictionary = _fantomes[0]
@@ -402,16 +474,25 @@ func _pose_fantome() -> void:
 	var g := _racine.duplicate()
 	g.name = "Fantome"
 	add_child(g)
+	var sprs: Array = []
+	_sprites_de(g, sprs)
 	var mats: Array = []
-	for s in g.find_children("*", "Sprite3D"):
+	for s in sprs:
+		var sp := s as Sprite3D
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_texture = s.texture
-		m.albedo_color = Color(0.72, 0.84, 1.0, 0.35)
+		# Additif (comme les fantômes capsules du rig voxel) : la texture
+		# est sombre — en alpha normal la teinte bleue se multipliait par
+		# le sombre et donnait une « ombre » boueuse au lieu d'une traînée
+		# lumineuse. Additif = les zones claires (écharpe, peau, cheveux)
+		# brillent en bleu, la silhouette se lit sans assombrir le fond.
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.albedo_texture = sp.texture
+		m.albedo_color = Color(0.45, 0.70, 1.0, 0.55)
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
-		s.material_override = m
+		sp.material_override = m
 		mats.append(m)
 	_fantomes.append({"n": g, "mats": mats, "vie": 0.0})
 
@@ -425,7 +506,7 @@ func _maj_fantomes(delta: float) -> void:
 			(f["n"] as Node3D).queue_free()
 			_fantomes.remove_at(i)
 		else:
-			var a: float = 0.35 * (1.0 - t)
+			var a: float = 0.55 * (1.0 - t)
 			for m in f["mats"]:
 				(m as StandardMaterial3D).albedo_color.a = a
 		i -= 1
@@ -461,6 +542,8 @@ func miroir(delta: float) -> void:
 
 	# ---- mort : rotation + flottement + fondu, puis masqué ----
 	if _j.mort:
+		# pose « heurt » (planche) + rotation/fondu existants
+		_afficher_planche("hurt")
 		var t: float = clampf(float(_j.mort_t) / 0.7, 0.0, 1.0)
 		_racine.visible = false if t >= 1.0 else true
 		_racine.rotation.z += delta * 6.0
@@ -511,10 +594,8 @@ func miroir(delta: float) -> void:
 		_t_fant = 0.0
 	_etait_dash = dash
 	if dash:
-		_t_fant -= delta
-		if _t_fant <= 0.0:
-			_t_fant = 0.07
-			_pose_fantome()
+		# cadence des afterimages : plus loin (après _afficher_planche) —
+		# un fantôme créé ici clonerait la planche de l'état PRÉCÉDENT.
 		_t_pds_dash -= delta
 		if _t_pds_dash <= 0.0:
 			_t_pds_dash = 0.06
@@ -551,6 +632,29 @@ func miroir(delta: float) -> void:
 		_phase += absf(vx) * delta * 0.045
 	elif _air_t == 0.0:
 		_phase = lerpf(_phase, roundf(_phase / PI) * PI, 1.0 - exp(-6.0 * delta))
+
+	# ---- planche pleine silhouette active (remplace le rig en couches) ----
+	# ordre du cycle de run : contact → absorption → passage → poussée
+	var plan := ""
+	if dash:
+		plan = "dash"
+	elif _t_land > 0.0:
+		plan = "land"
+	elif _air_t > 0.08:
+		plan = "jump" if vy < 0.0 else "fall"
+	elif en_course:
+		var ordre := ["run_a", "run_c", "run_b", "run_d"]
+		var fi := int(fmod(_phase, TAU) / (TAU / 4.0))
+		plan = ordre[fi % 4]
+	_afficher_planche(plan)
+
+	# afterimages de dash APRÈS le choix de la planche : le fantôme clone
+	# la pose déjà affichée (dash), pas celle de la frame précédente.
+	if dash:
+		_t_fant -= delta
+		if _t_fant <= 0.0:
+			_t_fant = 0.07
+			_pose_fantome()
 
 	var cible := _poses(tps, vy)
 	# Lissage rapide pendant le dash (pose qui doit « claquer » en

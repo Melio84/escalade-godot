@@ -124,7 +124,7 @@ func _construire_ecran_menu() -> void:
 	e.add_child(vb)
 
 	var titre := Label.new()
-	titre.text = "ESCALADE"
+	titre.text = "JAKOBOU"
 	titre.add_theme_font_override("font", Polices.titre())
 	titre.add_theme_font_size_override("font_size", 64)
 	titre.add_theme_color_override("font_color", Color("#f5e9d5"))

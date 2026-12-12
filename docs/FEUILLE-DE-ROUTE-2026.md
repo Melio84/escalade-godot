@@ -1,8 +1,12 @@
-# FEUILLE DE ROUTE 2026 — ESCALADE (Godot)
+# FEUILLE DE ROUTE 2026 — JAKOBOU, ex-ESCALADE (Godot)
 
 > Document de suivi pour les prochains agents. Mis à jour à chaque jalon.
-> Dernière mise à jour : 2026-12-10 (mission DA : §6 confirmé par
-> l'utilisateur, passe HD sprites joueur, plan de production créé).
+> Dernière mise à jour : 2026-12-12 (renommage Jakobou, 10 poses Jacques
+> détourées intégrées au rig planches 2.5D, fix afterimages de dash).
+> ⚠️ Le jeu s'appelle désormais **JAKOBOU** (« Jacques au bout » — arbitrage
+> utilisateur 2026-12-12) ; `project.godot` et le titre du menu sont à jour.
+> Le dossier/repo `escalade-godot` et le script de lancement ne sont PAS
+> renommés (aucune demande explicite en ce sens).
 > Contraintes permanentes : voir `docs/PROMPT-REFONTE-2026.md` §1 et §8
 > (rendu 2026 AAA 2D, hors-ligne, français, pixel art CELESTE REJETÉ,
 > grain photographic REJETÉ, ne pas toucher `../escalade/`, ne pas
@@ -24,6 +28,13 @@
   (demande utilisateur explicite).
 
 ## File des lots (ordre validé par l'utilisateur)
+
+### 📝 NOTE utilisateur (2026-12-12) — décors par SECTEUR, pas par niveau
+> « Pour les niveaux, il ne faudrait pas changer le thème à chaque niveau
+> mais le faire par sections/secteur. » — À implémenter PLUS TARD (noté ici,
+> pas fait) : regrouper les thèmes par secteur (ex. I+II = aube, …) au lieu
+> d'un thème par niveau. Concernera `data/niveaux.json` (bloc images/thème)
+> et l'assignation dans `niveau_3d.gd` / `fond.gd`.
 
 ### Lot 2 — MONTAGNE EN PARALLAXE PEINTES (thème aube)  ← TERMINÉ 2026-12-08
 - `scripts/fond.gd` : `_construire_images` charge `relief_loin/milieu/proche.png`
@@ -1069,3 +1080,48 @@ FIX (`scripts/niveau_3d.gd`) :
 Validation : cap18/19 eveil/vent/dents — tours disparues sur dents,
 plateformes flottantes lisibles avec liseré bleu, liseré doré eveil
 rétabli, vent inchangé vs cap8 (non régression), zéro erreur script.
+
+## 2026-12-12 — Renommage JAKOBOU + 10 poses Jacques détourées au rig 2.5D
+
+DEMANDES UTILISATEUR : « Jacques au bout => Jakobou, qu'en penses-tu ? »
+(choix validé) + « intègre tout ça au mieux pour voir le rendu, et fais
+quand même avec le heurt » (intégration des poses détourées approuvée,
+pose hurt utilisée pour l'état mort — le cerveau n'a pas d'état hurt
+persistant, `degats` = flash sur mort seulement).
+
+FAIT — détourage : 10 poses sources (scratchpad `ln/`) détourées via le
+pipeline validé `ln/cutout_poses.py` (classification bg gris/beige → CCL
+bord → interstices → ombres de sol → nettoyage composantes → alpha σ1.1 →
+defringe). Livré : `assets/jacques/poses/{run_a..run_d,run_alt,dash,land,
+hurt,jump,fall}.png` + zip `mes-jeux/jacques_poses_cutouts.zip`.
+
+FAIT — intégration (`scripts/joueur_cutout_3d.gd`) : mode « planches » —
+`PLANCHES_DEF` [fichier, hauteur monde, ancre x, contact pieds] (ancres
+calculées offline sur les centroïdes de contact), Sprite3D unshaded
+enfants d'un nœud « Planches », sélection par état dans `miroir()` :
+dash→dash, atterrissage→land, air→jump/fall (hystérésis 0,08 s), course→
+cycle run_a/c/b/d synchronisé à la distance, mort→hurt (rotation+fondu
+existants). Le rig en couches reste l'idle (`_hanche.visible`).
+
+FIX MAJEUR — afterimages de dash : les fantômes rendaient en COULEURS
+NORMALS (4 Jacques opaques sur les captures). Diagnostic instrumenté :
+(1) `Node.duplicate()` de Godot 4 est PROFOND (les enfants sont copiés) —
+une double récursion manuelle dupliquait l'arbre (jumeaux superposés) ;
+(2) `find_children("*", "Sprite3D")` renvoyait 0 sur l'arbre dupliqué →
+la teinte bleue n'était JAMAIS appliquée → collecte MANUELLE récursive
+`_sprites_de()` ; (3) le 1er fantôme était cloné avant `_afficher_planche`
+(pose de l'état précédent) → cadence des fantômes déplacée APRÈS le choix
+du planche ; (4) teinte alpha normale = « ombre boueuse » (texture sombre
+× bleu) → blend ADDITIF `Color(0.45,0.70,1.0,0.55)` comme les fantômes
+capsules du rig voxel → traînée lumineuse lisible.
+
+Validation captures (zoom 5, `--demo --capture-dash`, `--joueur=800,650`) :
+idle rig pieds au sol, cycle de course sans saut de torse, poses jump/fall
+lisibles, dash = Jacques + traînée bleue fantômes. Pièges consignés :
+sans `--demo` le joueur ne bouge pas (capture fallback) ; `--zoom=N` près
+du spawn = clamp caméra qui déframe (utiliser `--joueur=x,y`) ; `--demo`
+termine ~7,3 s (capturer avant).
+
+RENOMMAGE : `project.godot` `config/name="Jakobou"`, `scripts/menu.gd`
+titre « JAKOBOU ». NOTE décors par secteur ajoutée en tête de la file des
+lots (demande utilisateur, implémentation plus tard).
