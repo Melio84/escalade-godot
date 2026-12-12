@@ -1162,11 +1162,12 @@ func _creer_terrains(theme: Dictionary) -> void:
 	var rough := 0.95
 	match style:
 		"nuage":
-			# LOT A2 — 0,55 lavait les dalles dans un ciel quasi blanc ;
-			# 0,38 + bleuite conserve le volume nuageux mais détache la
-			# dalle du fond (demande utilisateur : « niveau un peu clair »).
-			col_corps = Utl.melanger(Utl.clairer(col_corps, 0.38),
-				Utl.hc("#8fb0e0"), 0.22)
+			# LOT A2/A3 — corps nuageux : assez clair pour lire « nuage »,
+			# bleuite pour se détacher du ciel blanc (0,38 + 22 % puis
+			# 0,45 + 15 % une fois les poufs en place : le volume vient
+			# d'eux, la dalle peut remonter vers le blanc).
+			col_corps = Utl.melanger(Utl.clairer(col_corps, 0.45),
+				Utl.hc("#8fb0e0"), 0.15)
 			rough = 1.0
 		"neige":
 			col_corps = Utl.melanger(col_corps, Color("#d8f0ff"), 0.4)
@@ -1201,7 +1202,18 @@ func _creer_terrains(theme: Dictionary) -> void:
 	if textured:
 		var chemin_sol := String(theme.get("sol_texture", ""))
 		if chemin_sol.is_empty() and style == "roche":
-			chemin_sol = "res://assets/textures/tuile_tuiles_roche_test.png"
+			# LOT A3 — l'ancienne tuile de tests était une photo d'ardoise
+			# EN ASSISES : ses rangées horizontales cuites lisaient « barres
+			# horizontales » empilées sur toute la roche (Éveil, capture).
+			# Roche naturelle organique ; la teinte du thème (corps)
+			# recolore la matière. Par ambiance : paroi froide pour les
+			# masses froides (montagne, orage), roche moussue pour le
+			# reste (aube, grotte, chateau).
+			var theme_id := String(_cerveau.donnees_niveau.get("theme", ""))
+			if theme_id in ["montagne", "orage"]:
+				chemin_sol = "res://assets/textures/roche_paroi_1024.png"
+			else:
+				chemin_sol = "res://assets/textures/roche_detail_1024.png"
 		if not chemin_sol.is_empty() and ResourceLoader.exists(chemin_sol):
 			albedo_sol = load(chemin_sol) as Texture2D
 			var chemin_nrm := chemin_sol.get_basename() + "_nrm.png"
@@ -1379,40 +1391,15 @@ func _det_terrain(racine: Node3D, theme: Dictionary) -> void:
 		var yy := yt - 0.5
 		var j := 0
 		while yy > yb + 0.3:
-			var a1 := 0.14 + Utl.hachoir(g0 + j * 3.1) * 0.12
-			var c1 := Color(tint.r, tint.g, tint.b, a1)
+			# LOT A3 — alpha atténué (0,14-0,26 → 0,11-0,20) : les
+			# anciennes bandes tendues à bords durs lisaient « barres
+			# horizontales » posées sur la roche.
+			var a1 := 0.11 + Utl.hachoir(g0 + j * 3.1) * 0.09
 			var ya := yy + (Utl.hachoir(g0 + j * 5.9) - 0.5) * 0.3
-			var ybb := ya - 0.25 - Utl.hachoir(j * 7.7 + g0) * 0.4
-			var t1 := 0.10 + Utl.hachoir(j * 2.3) * 0.08
-			if tex_strate != null:
-				# quad UV monde linéaire (u = x·PXU/période + offset)
-				var pts_uv: Array = [
-					[Vector3(x0, ya + t1, zt), Vector2(x0, ya)],
-					[Vector3(x0, ya - t1, zt), Vector2(x0, ya)],
-					[Vector3(x1, ybb + t1, zt), Vector2(x1, ybb)],
-					[Vector3(x0, ya + t1, zt), Vector2(x0, ya)],
-					[Vector3(x1, ybb + t1, zt), Vector2(x1, ybb)],
-					[Vector3(x1, ybb - t1, zt), Vector2(x1, ybb)]]
-				for pv2 in pts_uv:
-					var p3: Vector3 = pv2[0]
-					st_tex.set_color(c1)
-					st_tex.set_uv(Vector2((p3.x * PXU + off) / period,
-						(-p3.y * PXU + off * 0.7) / period))
-					st_tex.add_vertex(p3)
-			else:
-				st.set_color(c1)
-				st.add_vertex(Vector3(x0, ya + t1, zt))
-				st.set_color(c1)
-				st.add_vertex(Vector3(x0, ya - t1, zt))
-				st.set_color(c1)
-				st.add_vertex(Vector3(x1, ybb + t1, zt))
-				st.set_color(c1)
-				st.add_vertex(Vector3(x0, ya + t1, zt))
-				st.set_color(c1)
-				st.add_vertex(Vector3(x1, ybb + t1, zt))
-				st.set_color(c1)
-				st.add_vertex(Vector3(x1, ybb - t1, zt))
-			yy -= 0.9 + Utl.hachoir(g0 + j * 1.7) * 0.8
+			var ybb := ya - 0.35 - Utl.hachoir(j * 7.7 + g0) * 0.45
+			_strate_douce(st, st_tex, x0, x1, ya, ybb, a1, tint, zt,
+				off, period, g0, j)
+			yy -= 1.0 + Utl.hachoir(g0 + j * 1.7) * 0.8
 			j += 1
 		# --- fissures verticales : coulures sombres courtes ---
 		var ncr := maxi(1, int((x1 - x0) / 6.0))
@@ -1986,15 +1973,20 @@ func _bord(pts: Array, a: Vector2, b: Vector2, pas: float) -> void:
 # ±0.22 (côtés organiques), vertical vers le BAS uniquement
 # [-0.30, 0] : le sommet praticable reste couvert par le liseré.
 func _dep_roche(p: Vector2) -> Vector2:
-	var nx := (_bruit_lisse(p, 3.1) - 0.5) * 0.44
+	# LOT A3 — amplitude horizontale 0,22 → 0,31 : les flancs des
+	# masses restaient des barres verticales droites (« cubique »).
+	var nx := (_bruit_lisse(p, 3.1) - 0.5) * 0.62
 	var ny := -_bruit_lisse(p, 7.7) * 0.30
 	return Vector2(nx, ny)
 
 func _bruit_lisse(p: Vector2, g: float) -> float:
 	# bruit de valeur : lissage smoothstep, 2 octaves → ondulations
-	# organiques sans zigzag (l'éventail du cap ne se recoque pas)
-	var v := _bruit_cellule(p * 0.55 + Vector2(g * 17.0, g * 29.0)) * 0.65
-	v += _bruit_cellule(p * 1.3 + Vector2(g * 17.0 + 43.0,
+	# organiques sans zigzag (l'éventail du cap ne se recoque pas).
+	# LOT A3 — longueurs d'onde allongées (0,55→0,34 et 1,3→0,80) :
+	# les vagues de 1,8 u lisaient « dentelle » ; les vagues de ~3 u
+	# lisent la silhouette en courbes continues.
+	var v := _bruit_cellule(p * 0.34 + Vector2(g * 17.0, g * 29.0)) * 0.65
+	v += _bruit_cellule(p * 0.80 + Vector2(g * 17.0 + 43.0,
 			g * 29.0 + 11.0)) * 0.29
 	return v / 0.94
 
@@ -2375,8 +2367,13 @@ func _poufs_nuage(racine: Node3D, col_corps: Color) -> void:
 	mat.roughness = 1.0
 	mat.vertex_color_use_as_albedo = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# léger auto-éclairage : sous la lumière rasante du niveau les
+	# sphères shadées rendaient gris sale ; le nuage doit rester blanc
+	mat.emission_enabled = true
+	mat.emission = Color(0.92, 0.94, 1.0)
+	mat.emission_energy_multiplier = 0.30
 	var col_blanc := Color(1.0, 1.0, 1.0)
-	var col_lav := Utl.hc("#b9c6ec")
+	var col_lav := Utl.hc("#c3cef0")
 	var poses: Array = []
 	for s in _cerveau.solides:
 		var r: Rect2 = s["r"]
@@ -2389,12 +2386,12 @@ func _poufs_nuage(racine: Node3D, col_corps: Color) -> void:
 		var j := 0
 		var rad := 0.5
 		while x < x1 - 0.05:
-			rad = 0.42 + Utl.hachoir(g0 + j * 3.1) * 0.34
+			rad = 0.70 + Utl.hachoir(g0 + j * 3.1) * 0.45
 			poses.append([Vector3(x, yb - rad * 0.30,
-				-0.10 - Utl.hachoir(j * 5.9) * 0.25),
-				Vector3(rad * 1.30, rad, rad),
+				-0.15 - Utl.hachoir(j * 5.9) * 0.30),
+				Vector3(rad * 1.25, rad, rad),
 				Utl.melanger(col_blanc, col_lav,
-					Utl.hachoir(j * 7.7 + g0) * 0.55)])
+					0.05 + Utl.hachoir(j * 7.7 + g0) * 0.30)])
 			x += rad * 1.05
 			j += 1
 		# extrémités : pile de 3 bolles arrondit les coins
@@ -2402,12 +2399,12 @@ func _poufs_nuage(racine: Node3D, col_corps: Color) -> void:
 			var xe := x0 if cote == 0 else x1
 			var dir := -1.0 if cote == 0 else 1.0
 			for k in 3:
-				var rk := 0.55 - k * 0.13 + Utl.hachoir(g0 + cote * 11.0 + k) * 0.12
-				poses.append([Vector3(xe + dir * rk * 0.35,
-						yb - rk * 0.25 - k * 0.28,
-						-0.35 + k * 0.12),
+				var rk := 0.85 - k * 0.20 + Utl.hachoir(g0 + cote * 11.0 + k) * 0.15
+				poses.append([Vector3(xe + dir * rk * 0.45,
+						yb - rk * 0.30 - k * 0.45,
+						-0.40 + k * 0.12),
 						Vector3(rk, rk * 0.85, rk),
-						Utl.melanger(col_blanc, col_lav, 0.35 + k * 0.18)])
+						Utl.melanger(col_blanc, col_lav, 0.18 + k * 0.12)])
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
@@ -2422,6 +2419,46 @@ func _poufs_nuage(racine: Node3D, col_corps: Color) -> void:
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	racine.add_child(mi)
+
+# LOT A3 — strate douce : bande ondulée (sinus le long de x) à bords
+# verticaux en dégradé d'alpha (0 → a1 → 0), en 6 segments. Remplace
+# les quads tendus à bords durs qui lisaient « barres horizontales ».
+# Si st_tex != null, la bande va dans le mesh texturé (sinon mesh uni).
+func _strate_douce(st: SurfaceTool, st_tex: SurfaceTool, x0: float,
+		x1: float, ya: float, ybb: float, a1: float, tint: Color,
+		zt: float, off: float, period: float, g0: float, j: int) -> void:
+	var c0 := Color(tint.r, tint.g, tint.b, 0.0)
+	var cm := Color(tint.r, tint.g, tint.b, a1)
+	var nseg := 6
+	for sg in nseg:
+		var xa := lerpf(x0, x1, float(sg) / float(nseg))
+		var xb := lerpf(x0, x1, float(sg + 1) / float(nseg))
+		var wa := sin(xa * 0.45 + g0 + float(j) * 1.31) * 0.12
+		var wb := sin(xb * 0.45 + g0 + float(j) * 1.31) * 0.12
+		var ya0 := ya + wa
+		var yb0 := ybb + wb
+		# 4 rangées : bord haut fondu → crête → bord bas fondu
+		var rows: Array = [[ya0 + 0.16, c0], [ya0, cm],
+			[yb0, cm], [yb0 - 0.16, c0]]
+		for q in 2:
+			var r0v: Array = rows[q * 2]
+			var r1v: Array = rows[q * 2 + 1]
+			var tri: Array = [
+				[xa, r0v[0], r0v[1]], [xa, r1v[0], r1v[1]],
+				[xb, r1v[0], r1v[1]],
+				[xa, r0v[0], r0v[1]], [xb, r1v[0], r1v[1]],
+				[xb, r0v[0], r0v[1]]]
+			for tv in tri:
+				var p3 := Vector3(float(tv[0]), float(tv[1]), zt)
+				var cc: Color = tv[2]
+				if st_tex != null:
+					st_tex.set_color(cc)
+					st_tex.set_uv(Vector2((p3.x * PXU + off) / period,
+						(-p3.y * PXU + off * 0.7) / period))
+					st_tex.add_vertex(p3)
+				else:
+					st.set_color(cc)
+					st.add_vertex(p3)
 
 func _creer_rim_joueur() -> void:
 	_lum_rim = OmniLight3D.new()

@@ -1200,3 +1200,29 @@ FAIT — LOT A2 (2026-12-12, `scripts/niveau_3d.gd`, `assets/fonds/nuage/*`,
 Validation : captures dbg22→dbg25 (fix ovale, poufs, contraste, vue
 haute sans trous) + non-régression reg_A2_{eveil,vent,dents} — zéro
 erreur script, niveaux I-III inchangés.
+
+FAIT — LOT A3 (2026-12-12, `scripts/niveau_3d.gd`) — « barres horizontales
+et éléments cubiques » (retour utilisateur après Lot A2) :
+1. CAUSE DES « BARRES HORIZONTALES » IDENTIFIÉE : la tuile de tests
+   `tuile_tuiles_roche_test.png` était une photo d'ardoise EN ASSISES —
+   rangées horizontales cuites dans l'image. Remplacée par de la roche
+   naturelle, PAR AMBIANCE (via `donnees_niveau.theme`) :
+   `roche_paroi_1024` (paroi froide) pour montagne/orage,
+   `roche_detail_1024` (roche moussue) pour aube/grotte/chateau.
+2. Strates `_det_terrain` réécrites (`_strate_douce`) : bandes ondulées
+   (sinus le long de x, 6 segments) à bords verticaux en dégradé d'alpha
+   (0→a1→0), alpha atténué 0,11-0,20 — fini les quads tendus à bords
+   durs empilés en « barres ».
+3. Silhouette organique lissée (`_dep_roche`/`_bruit_lisse`) :
+   amplitude horizontale 0,22→0,31 (flancs moins droits), longueurs
+   d'onde allongées (0,55→0,34 / 1,3→0,80) — ondulations ~3 u au lieu
+   de la « dentelle » 1,8 u. Amplitude verticale conservée (couverture
+   du liseré 0,42 u).
+4. Nuage IV : poufs agrandis (rad 0,42-0,76 → 0,70-1,15, caps 0,85),
+   auto-éclairage (émission 0,30 — ils rendaient gris sale sous la
+   lumière rasante), corps de dalle remonté (clairer 0,38→0,45, bleu
+   22→15 %) — le volume vient des poufs, la dalle lit « nuage blanc ».
+
+Validation : captures a3*/a3b*/a3c* (eveil, vent, dents, ascension) —
+plus aucune barre horizontale, silhouettes ondulées continues, nuages
+lisiblements nuageux, Vent inchangé, zéro erreur script.
