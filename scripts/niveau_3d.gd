@@ -121,6 +121,17 @@ var _fond_hd := false         # true → fond peint HD (ciel Qwen) actif
 var _tex_ciel_hd: Texture2D = null
 var _mm_parts: MultiMesh      # particules du cerveau (miroir MultiMesh)
 var _mm_motes: MultiMesh      # motes dorées de la porte
+# LOT E — feedback de mort 2.5D : la mort du cerveau (flash rouge 2D,
+# particules _draw) est masquée ou hors-champ lors d'une chute (caméra
+# clampée en bas du niveau) → « on ne meurt pas ». Rendant un burst
+# dédié, purement observationnel (lecture seule de joueur.mort/mort_t).
+var _mm_mort: MultiMesh = null     # burst d'explosion additif (billboards)
+var _mort_parts: Array = []        # [{pos, vel, vie, duree, r, col}]
+var _mort_active := false
+var _mort_lum: OmniLight3D = null  # pulsation rouge au point de mort
+var _mort_lum_t := 0.0
+var _rect_vignette: TextureRect = null  # vignette rouge plein écran
+var _vignette_t := 99.0
 var _nuages: Array = []       # [{node: Node3D, v: float, dy: float}]
 var _mur_n: Node3D = null     # mur de falaise 3D (parallaxe 0,90, thème falaise)
 var _forme_crete: float = 0.5 # 0 = dunes douces, 1 = sommets dentelés
@@ -236,6 +247,7 @@ func _process(_delta: float) -> void:
 	_maj_haricots(_delta)
 	_maj_piques()
 	_maj_particules3d()
+	_maj_mort(_delta)
 	_maj_parallaxe()
 	_maj_nuages(_delta)
 	_maj_meteo(_delta)
@@ -295,6 +307,10 @@ func _construire_monde() -> void:
 	_mm_meteo = null
 	_meteo_data.clear()
 	_meteo_type = ""
+	_mort_active = false
+	_mort_parts.clear()
+	_mort_lum = null
+	_vignette_t = 99.0
 	if _cerveau.donnees_niveau.is_empty():
 		return
 	var theme: Dictionary = _cerveau.theme
@@ -320,6 +336,7 @@ func _construire_monde() -> void:
 	_creer_haricots()
 	_creer_porte(theme)
 	_creer_particules()
+	_creer_feedback_mort()
 	_creer_joueur()
 	_creer_rim_joueur()
 
@@ -2224,20 +2241,29 @@ func _maillage_nuage(r: Rect2, profondeur: float, col_haut: Color,
 	var lh := yt - yb
 	var pas := 0.4
 	var pts: Array = []
+	# LOT E — graine déterministe par dalle (position monde) : chaque
+	# dalle nuage a sa propre silhouette au lieu d'un gabarit répété
+	var graine := fmod(r.position.x * 0.137 + r.position.y * 0.079, 11.0)
 	# ventre : le bord bas remonte vers le haut (nuage « ballonneux »),
 	# fondu smoothstep aux extrémités → les coins restent attachés aux
-	# flancs sans encoche
-	var nbot := maxi(6, int((x1 - x0) / pas))
+	# flancs sans encoche. LOT E — deux octaves de lobes (grosses
+	# boules + molettes) : le ventre unique lisait « demi-cercle plat ».
+	var nbot := maxi(8, int((x1 - x0) / (pas * 0.7)))
 	for i in nbot:
 		var x := lerpf(x0, x1, float(i) / float(nbot))
 		var w := _fenetre_bord(x, x0, x1, 1.3)
-		var y := yb + w * (0.15 + _bruit_lisse(Vector2(x, yb), 23.7) * 0.65)
+		var n1 := _bruit_lisse(Vector2(x, yb) + Vector2(graine * 17.0, 0.0), 23.7)
+		var n2 := _bruit_lisse(Vector2(x * 1.9, yb * 1.9)
+				+ Vector2(graine * 29.0, 7.0), 47.3)
+		var y := yb + w * (0.14 + n1 * 0.52 + n2 * 0.34)
 		pts.append(Vector2(x, y))
-	# flanc droit : léger bulbe vers l'extérieur au milieu de la hauteur
-	var nside := maxi(3, int(lh / pas))
+	# flanc droit : bulbe vers l'extérieur, module par le bruit (LOT E —
+	# renflement asymétrique au lieu d'un arc de cercle régulier)
+	var nside := maxi(4, int(lh / (pas * 0.7)))
 	for i in nside:
 		var t := float(i) / float(nside)
-		var bulge := sin(t * PI) * 0.20
+		var bulge := sin(t * PI) * (0.18 + 0.14 * _bruit_lisse(
+				Vector2(x1 * 0.8 + graine * 5.0, lerpf(yb, yt, t)), 53.1))
 		pts.append(Vector2(x1 + bulge, lerpf(yb, yt, t)))
 	# arête supérieure : micro-ondulation seulement (±0,08 u) — la surface
 	# de marche AABB doit rester lisible
@@ -2246,10 +2272,12 @@ func _maillage_nuage(r: Rect2, profondeur: float, col_haut: Color,
 		var x := lerpf(x1, x0, float(i) / float(ntop))
 		var y := yt + (_bruit_lisse(Vector2(x, yt), 31.9) - 0.5) * 0.16
 		pts.append(Vector2(x, y))
-	# flanc gauche (redescend vers le ventre)
+	# flanc gauche (redescend vers le ventre) — bruit décalé : les deux
+	# flancs ne sont plus des copies miroir (LOT E)
 	for i in nside:
 		var t := float(i) / float(nside)
-		var bulge := sin(t * PI) * 0.20
+		var bulge := sin(t * PI) * (0.18 + 0.14 * _bruit_lisse(
+				Vector2(x0 * 0.8 - graine * 9.0, lerpf(yb, yt, t)), 61.7))
 		pts.append(Vector2(x0 - bulge, lerpf(yt, yb, t)))
 	var cen := Vector2((x0 + x1) * 0.5, (yt + yb) * 0.5)
 	var st := SurfaceTool.new()
@@ -2309,7 +2337,14 @@ func _col_nuage(y: float, yt: float, lh: float, ch: Color,
 	# volume au nuage.
 	var t := clampf((yt - y) / maxf(lh, 0.5), 0.0, 1.0)
 	t = t * t * (3.0 - 2.0 * t)
-	return ch.lerp(cb, t)
+	var c := ch.lerp(cb, t)
+	# LOT E — lueur solaire rasante sous l'arête (teinte chaude sur
+	# 0,45 u) : le blanc du nuage « accroche » la lumière sans virer
+	# au jaune sur toute la masse
+	var sous := yt - y
+	if sous < 0.45:
+		c = c.lerp(Utl.hc("#ffe9c9"), 0.24 * (1.0 - sous / 0.45))
+	return c
 
 # ---- piques : rangées de cônes sombres (danger lisible) ----
 
@@ -2586,6 +2621,156 @@ func _maj_particules3d() -> void:
 			Color(1.0, 0.88, 0.56, (1.0 - t2) * 0.8))
 	for i in range(nm, CAP_MOTES):
 		_mm_motes.set_instance_transform(i, tm_nul)
+
+# ============================================================
+# LOT E — feedback de mort 2.5D.
+# En 2D le cerveau émet flash rouge + explosion _draw + fondu de
+# respawn, mais en 2.5D : le _draw est masqué et, lors d'une CHUTE,
+# l'explosion se déclenche sous la caméra clampée → plus rien de
+# lisible (« on ne meurt pas quand on chute »). Ce système rend un
+# feedback dédié, purement observationnel (aucune logique de jeu :
+# il lit seulement joueur.mort / joueur.mort_t) :
+#   • burst additif 3D au point de mort (devant le plan de jeu),
+#   • pulsation de lumière rouge au point de mort,
+#   • vignette rouge plein écran (visible même hors-champ, donc pour
+#     les chutes) — jamais bloquante, fondu sinusoïdal 0,9 s.
+# ============================================================
+
+const CAP_MORT := 96
+
+func _creer_feedback_mort() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var mat := _mat_unshade(Tex3DScript.halo(64, 0.7), Color(1.0, 1.0, 1.0, 1.0))
+	mat.vertex_color_use_as_albedo = true
+	_mm_mort = _creer_multimesh(quad, mat, "ExplosionMort", CAP_MORT)
+	# vignette plein écran : CanvasLayer propre (persiste entre les
+	# niveaux, contrairement à _monde qui est reconstruit)
+	if _rect_vignette == null:
+		var cl := CanvasLayer.new()
+		cl.name = "VignetteMort"
+		cl.layer = 8
+		add_child(cl)
+		_rect_vignette = TextureRect.new()
+		_rect_vignette.texture = _tex_vignette_mort()
+		_rect_vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_rect_vignette.stretch_mode = TextureRect.STRETCH_SCALE
+		_rect_vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_rect_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_rect_vignette.modulate.a = 0.0
+		cl.add_child(_rect_vignette)
+
+func _tex_vignette_mort() -> ImageTexture:
+	# dégradé radial : centre transparent → bord rouge sombre (le cœur
+	# de l'image reste lisible, seul le pourtour vire au rouge)
+	var lg := 96
+	var ht := 54
+	var img := Image.create(lg, ht, false, Image.FORMAT_RGBA8)
+	var cen := Vector2(lg * 0.5, ht * 0.5)
+	var ray := cen.length()
+	for y in ht:
+		for x in lg:
+			var d := (Vector2(float(x), float(y)) - cen).length() / ray
+			var t := clampf((d - 0.42) / 0.58, 0.0, 1.0)
+			t = t * t
+			img.set_pixel(x, y, Color(0.50, 0.05, 0.09, t))
+	return ImageTexture.create_from_image(img)
+
+func _maj_mort(delta: float) -> void:
+	var j: Node2D = _cerveau.joueur if _cerveau != null else null
+	# déclenchement : passage en état « mort » (front montant)
+	if j != null and j.mort and not _mort_active:
+		_lancer_explosion_mort(j)
+	# réinitialisation : respawn (joueur.mort repasse à faux)
+	if (j == null or not j.mort) and _mort_active:
+		_reinitialiser_mort()
+	# physique du burst (unités monde, y vers le haut, gravité douce)
+	if _mm_mort != null:
+		var tr_nul := Transform3D(Basis(), Vector3(0.0, -9999.0, 0.0))
+		for i in range(_mort_parts.size() - 1, -1, -1):
+			var p: Dictionary = _mort_parts[i]
+			p["vie"] = float(p["vie"]) + delta
+			if float(p["vie"]) >= float(p["duree"]):
+				_mort_parts.remove_at(i)
+				continue
+			var v: Vector3 = p["vel"]
+			v.y -= 7.0 * delta
+			v *= 1.0 - 1.8 * delta
+			p["vel"] = v
+			p["pos"] = (p["pos"] as Vector3) + v * delta
+			_mort_parts[i] = p
+		var n := mini(_mort_parts.size(), CAP_MORT)
+		for i in n:
+			var p2: Dictionary = _mort_parts[i]
+			var t := clampf(float(p2["vie"]) / float(p2["duree"]), 0.0, 1.0)
+			var rr := float(p2["r"]) * (1.0 + t * 1.5)
+			_mm_mort.set_instance_transform(i,
+				Transform3D(Basis(), p2["pos"])
+				.scaled_local(Vector3(rr, rr, 1.0)))
+			var c: Color = p2["col"]
+			var a := 1.0 - t
+			_mm_mort.set_instance_color(i,
+				Color(c.r, c.g, c.b, a * a * 0.95))
+		for i in range(n, CAP_MORT):
+			_mm_mort.set_instance_transform(i, tr_nul)
+	# pulsation lumineuse rouge (0,45 s, décroissance quadratique)
+	if _mort_lum != null:
+		_mort_lum_t += delta
+		var t2 := clampf(_mort_lum_t / 0.45, 0.0, 1.0)
+		_mort_lum.light_energy = 5.0 * (1.0 - t2) * (1.0 - t2)
+		if t2 >= 1.0:
+			_mort_lum.visible = false
+	# vignette : attaque instantanée, fondu sinusoïdal sur 0,9 s
+	if _rect_vignette != null and _vignette_t < 0.9:
+		_vignette_t += delta
+		var tv := clampf(_vignette_t / 0.9, 0.0, 1.0)
+		_rect_vignette.modulate.a = sin(tv * PI) * 0.85
+		if tv >= 1.0:
+			_rect_vignette.modulate.a = 0.0
+
+func _lancer_explosion_mort(j: Node2D) -> void:
+	_mort_active = true
+	_mort_parts.clear()
+	var centre_px := Vector2(j.x + Donnees.pw * 0.5, j.y + Donnees.ph * 0.5)
+	# devant le plan de jeu (z=Z_JOUEUR) : le burst ne passe jamais
+	# DERRIÈRE les masses (roche z=0, dalles nuage z=0)
+	var centre := _pos3d(centre_px, Z_JOUEUR + 0.25)
+	# palette du cerveau 2D (#ff5b6a + blanc) + braises chaudes
+	var cols: Array = [Color("#ff5b6a"), Color("#ff5b6a"), Color("#ff5b6a"),
+			Color.WHITE, Color("#ffb36b")]
+	for i in 46:
+		var a := randf() * TAU
+		var v := 2.2 + randf() * 6.2     # unités monde / s
+		_mort_parts.append({
+			"pos": centre,
+			"vel": Vector3(cos(a) * v, sin(a) * v + 1.6, 0.0),
+			"vie": 0.0, "duree": 0.55 + randf() * 0.5,
+			"r": 0.22 + randf() * 0.42,
+			"col": cols[i % cols.size()],
+		})
+	# pulsation rouge au point de mort (les masses environnantes la
+	# reçoivent ; invisible sur une chute hors-champ, la vignette prend
+	# alors le relais)
+	if _mort_lum == null:
+		_mort_lum = OmniLight3D.new()
+		_mort_lum.name = "LumièreMort"
+		_monde.add_child(_mort_lum)
+	_mort_lum.light_color = Color("#ff4d5a")
+	_mort_lum.omni_range = 7.0
+	_mort_lum.position = centre + Vector3(0.0, 0.0, 1.2)
+	_mort_lum.visible = true
+	_mort_lum_t = 0.0
+	_vignette_t = 0.0
+	if _rect_vignette != null:
+		_rect_vignette.modulate.a = 0.85
+
+func _reinitialiser_mort() -> void:
+	_mort_active = false
+	_mort_parts.clear()
+	if _mort_lum != null:
+		_mort_lum.visible = false
+	if _rect_vignette != null:
+		_rect_vignette.modulate.a = 0.0
 
 # ============================================================
 # Monde vivant (refonte DA déc. 2026, méthode Retold sans copier) :
