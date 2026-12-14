@@ -1,8 +1,9 @@
 # FEUILLE DE ROUTE 2026 — JAKOBOU, ex-ESCALADE (Godot)
 
 > Document de suivi pour les prochains agents. Mis à jour à chaque jalon.
-> Dernière mise à jour : 2026-12-12 (renommage Jakobou, 10 poses Jacques
-> détourées intégrées au rig planches 2.5D, fix afterimages de dash).
+> Dernière mise à jour : 2026-12-13 (polish DA suite 4 : banding ronceux,
+> luminosité nuage, couture Dents, artefact glace GIVRE, fondu neige
+> caméra — voir section « 2026-12-13 — Polish DA suite 4 »).
 > ⚠️ Le jeu s'appelle désormais **JAKOBOU** (« Jacques au bout » — arbitrage
 > utilisateur 2026-12-12) ; `project.godot` et le titre du menu sont à jour.
 > Le dossier/repo `escalade-godot` et le script de lancement ne sont PAS
@@ -1226,3 +1227,45 @@ et éléments cubiques » (retour utilisateur après Lot A2) :
 Validation : captures a3*/a3b*/a3c* (eveil, vent, dents, ascension) —
 plus aucune barre horizontale, silhouettes ondulées continues, nuages
 lisiblements nuageux, Vent inchangé, zéro erreur script.
+
+## 2026-12-13 — Polish DA suite 4 : ronceux, nuage, Dents, GIVRE
+
+1. **Banding vertical de ronceux (IX) CORRIGÉ** — réécriture de `_colline`
+   (`scripts/niveau_3d.gd`) : bande de triangles SurfaceTool échantillonnée
+   à 0,5 u suivant la crête locale (dégradés `_col_colline`, profs
+   [0,4,13,90]), modulation de ton fbm lisse (`_bruit_1d` ±5 %),
+   `CULL_DISABLED`. Contraste strates renforcé (CollinePres assombrir
+   0,25→0,38, CollineMid 0,42→0,55). Captures g5/g6 : crêtes lisses,
+   zéro banding.
+2. **Luminosité nuage (IV) réduite** — `col_n_haut` clairer 0,48→0,36 /
+   mix blanc 0,22→0,14, `col_n_bas` assombrir 0,35→0,45 / mix 0,35→0,42,
+   émission `mat_nuage` 0,04→0,015, `atm_teinte` nuage `#a8c0e8`→`#92abd6`
+   (`data/niveaux.json`). Volume porté par le dégradé cuit, plus par
+   l'auto-illumination.
+3. **Ligne de couture horizontale de Dents (III) CORRIGÉE** — nouveau
+   paramètre shader `fondu_haut` dans `SHADER_RELIEF_3D`
+   (`ALPHA *= clamp(UV.y/fondu_haut, 0, 1)`, réglé 0,06 dans
+   `_ajoute_couche_silhouette`) : l'arête haute des quads
+   `Relief_loin_*` ne dessine plus la ligne sombre à ~38 % de l'écran.
+4. **ARTÉFACT GIVRE (XII) CORRIGÉ** — diagnostic par élimination
+   (`--masquer=@MeshInstance3D@105` prouve que le « grand rectangle pâle
+   aux bords nets » = le solide glace `{x:420,y:780,w:260,h:220}` rendu en
+   BoxMesh UNI sans texture : les blocs glace contournaient tous les
+   maillages texturés, branche « marches nettes assumées »). Fix :
+   `mat_glace_org` (dup de `mat_org` — tuile roche monde + normales —,
+   roughness 0,30, émission `#9fd8f0` 0,05) + dégradé cuit
+   `col_g_haut`/`col_g_bas` ; les solides `glace` passent par
+   `_maillage_roche`. Le liseré de marche (mat_glace) est conservé comme
+   repère de surface glissante.
+5. **Fondu de proximité des particules météo** — boîte z étendue à −12…+6
+   et alpha par instance recalculé chaque frame (`_maj_meteo`) : un flocon
+   à moins de 5 u de la caméra s'efface (le halo de 0,5 u≈80 px lisait
+   « rectangle blanc » au premier plan — capture givre bas-droite).
+6. **Warning « sheet manquant joueur_dash_hd.png » neutralisé** —
+   `scripts/joueur.gd` : appel à `_ajouter_sheet` gardé par
+   `ResourceLoader.exists` (absence documentée, repli « jump » déjà géré
+   via `has_animation("dash")`). Logs propres au chargement.
+
+Validation : `--test-chute` 16/16 « échecs: aucun » ; captures g7_*
+(eveil, vent, dents, ascension, racine, givre, cime, tempete, haricot,
+averse) — aucun artefact, aucune régression des correctifs précédents.

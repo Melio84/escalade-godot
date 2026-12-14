@@ -35,6 +35,7 @@ var solides: Array = []       # [{r: Rect2, glace: bool, org: bool}]
 var massifs: Array = []       # [{r, toits, colonnes, graine}] terrain organique
 var piques: Array = []        # [{r: Rect2, coupe: String}]
 var haricots: Array = []      # [{pos: Vector2, pris: bool, phase: float}]
+var interrupteurs: Array = [] # [{pos: Vector2, id: String, actif: bool}] nœuds de vigne (mécanique IX)
 var plans: Array = []         # [PlanHaricot]
 var point_respawn: Vector2 = Vector2.ZERO
 var sortie_rect := Rect2()
@@ -123,6 +124,16 @@ func charger_niveau(id: String) -> void:
 			"coupe": p.get("coupe", ""),
 		})
 
+	# ---- nœuds de vigne dorés (interrupteurs, mécanique IX) ----
+	# État des coupes REMIS À ZÉRO au chargement du niveau (conservé au
+	# respawn, comme niveauEtat.coupes du web) — d'où le clear sur joueur.
+	interrupteurs.clear()
+	for it in donnees_niveau.get("interrupteurs", []):
+		interrupteurs.append({"pos": Vector2(float(it["x"]), float(it["y"])),
+			"id": String(it["id"]), "actif": false})
+	if joueur:
+		joueur.coupe.clear()
+
 	# ---- vents (mécanique VIII, absente en phase 1 mais portée) ----
 	var vents: Array = []
 	for v in donnees_niveau.get("vents", []):
@@ -169,9 +180,11 @@ func charger_niveau(id: String) -> void:
 		joueur.joueur_mort.connect(_sur_mort)
 		joueur.niveau_termine.connect(_sur_sortie)
 		joueur.atterrissage_effectue.connect(_sur_atterrissage)
+		joueur.noeud_coupe.connect(_sur_noeud_coupe)
 	joueur.set_meta("haricots", haricots)
 	joueur.configurer(solides, piques, hauteur, sortie_rect)
 	joueur.vents = vents
+	joueur.interrupteurs = interrupteurs
 	joueur.temps_niveau = 0.0
 
 	# ---- caméra ----
@@ -415,6 +428,14 @@ func _sur_haricot_pris(pos: Vector2) -> void:
 	_explosion(pos, Color("#ffd75e"), 14)
 	haricots_changes.emit(haricots_pris, haricots.size())
 
+# Nœud de vigne touché (mécanique IX) : double explosion verte/or +
+# shake — identique au feedback du web (explosion #7CFFB2 ×18, #ffd75e ×10).
+func _sur_noeud_coupe(pos: Vector2) -> void:
+	_explosion(pos, Color("#7CFFB2"), 18)
+	_explosion(pos, Color("#ffd75e"), 10)
+	shake = max(shake, 0.25)
+	queue_redraw()
+
 func _sur_mort(_causes: String) -> void:
 	if joueur.mort or joueur.gagne:
 		return
@@ -653,6 +674,26 @@ func _draw() -> void:
 		# spéculaire (côté soleil)
 		draw_circle(Vector2(3.2, -2.2), 1.7, Color(1.0, 0.98, 0.88, 0.85))
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# ---- nœuds de vigne dorés (interrupteurs) : orbe pulsant ----
+	for it in interrupteurs:
+		if it["actif"]:
+			continue
+		var posn: Vector2 = it["pos"]
+		var puls := 0.75 + 0.25 * sin(tps * 4.0)
+		draw_texture_rect(_tex_halo_or,
+			Rect2(posn.x - 24.0, posn.y - 24.0, 48, 48), false,
+			Color(1.0, 0.84, 0.37, 0.22 * puls))
+		# vrille de vigne : deux arcs dorés qui enlacent l'orbe
+		var rot := tps * 1.2
+		var c1 := posn + Vector2(cos(rot), sin(rot)) * 10.5
+		var c2 := posn - Vector2(cos(rot), sin(rot)) * 10.5
+		draw_arc(c1, 3.2, 0.0, TAU, 10, Color(0.55, 0.85, 0.45, 0.55), 1.4, true)
+		draw_arc(c2, 3.2, 0.0, TAU, 10, Color(0.55, 0.85, 0.45, 0.55), 1.4, true)
+		# orbe : cœur blanc chaud, couronne ambre, liseré
+		draw_circle(posn, 7.2, Color(1.0, 0.72, 0.30, 0.9))
+		draw_circle(posn, 5.4, Color(1.0, 0.84, 0.37, 0.98))
+		draw_circle(posn, 2.6, Color(1.0, 0.98, 0.88, 0.95))
 
 	# ---- porte de lumière (ex-drapeau) ----
 	if sortie_rect.size != Vector2.ZERO:

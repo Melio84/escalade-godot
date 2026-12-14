@@ -310,9 +310,9 @@
           "h": 12
         },
         {
-          "x": 710,
+          "x": 740,
           "y": 678,
-          "w": 60,
+          "w": 30,
           "h": 12
         }
       ],
@@ -1725,9 +1725,9 @@
       ],
       "piques": [
         {
-          "x": 2660,
+          "x": 2680,
           "y": 528,
-          "w": 50,
+          "w": 25,
           "h": 12
         }
       ],
@@ -2930,6 +2930,8 @@
       "bord": "#e8a05a",
       "lum": "#ffc08a",
       "prof": "#160a18",
+      "roche_teinte": "#d8a878",
+      "veg_teinte": "#5a3a28",
       "style": "roche",
       "falaise": true
     },
@@ -2979,6 +2981,7 @@
       "corps": "#1a2a44",
       "bord": "#8be0ff",
       "lum": "#b0e8ff",
+      "atm_scale": 1.6,
       "prof": "#0a1224",
       "style": "ile",
       "images": {
@@ -3002,6 +3005,11 @@
       "lum": "#e8f2ff",
       "prof": "#0c1228",
       "style": "nuage",
+      "ciel_teinte": "#7e97cc",
+      "atm_teinte": "#92abd6",
+      "atm_scale": 1.5,
+      "saturation": 1.3,
+      "contraste": 1.15,
       "images": {
         "ciel": "res://assets/fonds/nuage/nuage_ciel.png",
         "loin": "res://assets/fonds/nuage/nuage_relief_loin.png",

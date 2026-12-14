@@ -20,7 +20,7 @@ func defaut_options() -> Dictionary:
 		"mentor_vu": false,
 		"checkpoints": true,
 		"plein_ecran": false,
-		"rendu": "2d",
+		"rendu": "25d",
 		"tout_deverrouille": false,
 	}
 

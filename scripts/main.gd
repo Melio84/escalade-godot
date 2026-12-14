@@ -38,6 +38,8 @@ var veille_plans := false   # --veille-plans : éveiller tous les plans de haric
 var niveau_debug := ""      # --niveau=id : charger un niveau précis (captures DA par zone)
 var ecran_debug := ""       # --ecran=… : ouvrir directement un écran du menu (captures)
 var test_bug_selection := false  # --test-bug-selection : rejoue « finir un niveau → menu → sélection » (diagnostic bug écran vide)
+var test_chute := false        # --test-chute : vérifie que la chute dans le vide tue sur chaque niveau
+var _suivant_id := ""          # niveau proposé par le bouton « Niveau suivant » du bilan
 var t_saut_demo := 0.0
 var t_dash_demo := 3.0        # démo : cadence du dash automatique (captures)
 var rendu_force := ""      # --rendu=2d|25d : force le mode de rendu (captures/tests)
@@ -83,10 +85,12 @@ func _ready() -> void:
 					masquer_noms.append(nom)
 		elif a == "--test-bug-selection":
 			test_bug_selection = true
+		elif a == "--test-chute":
+			test_chute = true
 
 	# démarrage en jeu direct uniquement pour les boucles automatiques ;
 	# sinon : MENU principal (accès à tous les niveaux via la sélection)
-	var demarrage_jeu := niveau_debug != "" or demo or veille_plans
+	var demarrage_jeu := niveau_debug != "" or demo or veille_plans or test_chute
 
 	_mode_rendu = _mode_rendu_courant()
 	_niveau = _creer_noeud_niveau(demarrage_jeu)
@@ -168,6 +172,10 @@ func _ready() -> void:
 		# suspects (ex. ovales bleus inconnus, niveau IV).
 		if liste_noeuds:
 			get_tree().create_timer(2.0).timeout.connect(_dump_noeuds_3d)
+
+		# test automatisé : la chute dans le vide doit tuer sur chaque niveau
+		if test_chute:
+			_scenario_test_chute()
 	else:
 		# ---- MENU principal ----
 		etat_session = "menu"
@@ -249,6 +257,41 @@ func _scenario_bug_selection() -> void:
 	# apparaissait (voile toujours à x=0). Sans le fix, la capture est noire.
 	get_tree().create_timer(6.0).timeout.connect(func(): _lancer_niveau("eveil"))
 	get_tree().create_timer(7.5).timeout.connect(_diagnostic_selection)
+
+# ---- test automatisé : mort par chute dans le vide, niveau par niveau ----
+# godot --headless --path . -- --test-chute [--rendu=2d]
+# Téléporte le joueur sous chaque niveau et vérifie que joueur_mort("chute")
+# se déclenche. Code de sortie : 0 si tous les niveaux tuent, 1 sinon.
+var _chute_cause := ""
+
+func _scenario_test_chute() -> void:
+	await get_tree().process_frame
+	_niveau.joueur.joueur_mort.connect(func(c: String): _chute_cause = c)
+	var echecs: Array = []
+	for n in Donnees.niveaux:
+		var id := String(n.get("id", ""))
+		if id == "":
+			continue
+		_chute_cause = ""
+		_niveau.charger_niveau(id)
+		var h := float(n.get("h", 1000))
+		var w := float(n.get("w", 2000))
+		_niveau.placer_joueur_debug(w * 0.5, h + 120.0)
+		var t_fin := Time.get_ticks_msec() + 5000
+		var mort := false
+		while Time.get_ticks_msec() < t_fin:
+			await get_tree().physics_frame
+			if _niveau.joueur.mort:
+				mort = true
+				break
+		var ok := mort and _chute_cause == "chute"
+		print("TEST-CHUTE ", id, " → mort=", mort, " cause=", _chute_cause,
+			" — ", "OK" if ok else "ECHEC")
+		if not ok:
+			echecs.append(id)
+	print("TEST-CHUTE FIN — échecs: ",
+		str(echecs) if not echecs.is_empty() else "aucun")
+	get_tree().quit(1 if not echecs.is_empty() else 0)
 
 func _diagnostic_selection() -> void:
 	print("DIAG-BUG etat_session=", etat_session, " menu_null=", menu == null)
@@ -336,6 +379,7 @@ func _lancer_niveau(id: String) -> void:
 	Entrees.purger()   # plus d'appuis périmés du menu (sinon pause immédiate)
 	_echanger_mode_rendu()
 	etat_session = "jeu"
+	cl_bilan.visible = false   # depuis le bilan (« Niveau suivant »)
 	if menu != null:
 		menu.visible = false
 	_hud.visible = true
@@ -464,8 +508,18 @@ func _afficher_bilan(stats: Dictionary) -> void:
 	var par: float = stats["par_temps"]
 	var sous_par := temps <= par and par > 0.0
 
+	# niveau suivant proposé (enfant de l'arbre, sinon prochain non terminé)
+	var id_courant := ""
+	if not _niveau.donnees_niveau.is_empty():
+		id_courant = String(_niveau.donnees_niveau.get("id", ""))
+	var suivant := _niveau_suivant(id_courant)
+	if suivant == id_courant:
+		suivant = ""
+	_suivant_id = suivant
+	var larg := 560.0 if _suivant_id != "" else 420.0
+
 	var panneau := Panel.new()
-	panneau.size = Vector2(420, 300)
+	panneau.size = Vector2(larg, 300)
 	panneau.position = Vector2(Donnees.vw + 20.0, (Donnees.vh - 300.0) * 0.5)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.06, 0.05, 0.12, 0.92)
@@ -498,6 +552,12 @@ func _afficher_bilan(stats: Dictionary) -> void:
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 10)
 	vb.add_child(hb)
+	if _suivant_id != "":
+		var b_suiv := Button.new()
+		b_suiv.text = "Niveau suivant  (Entrée)"
+		b_suiv.focus_mode = Control.FOCUS_NONE
+		b_suiv.pressed.connect(func(): _lancer_niveau(_suivant_id))
+		hb.add_child(b_suiv)
 	var b_rejouer := Button.new()
 	b_rejouer.text = "Rejouer  (R)"
 	b_rejouer.focus_mode = Control.FOCUS_NONE
@@ -512,8 +572,20 @@ func _afficher_bilan(stats: Dictionary) -> void:
 	cl_bilan.visible = true
 	var tw := create_tween()
 	tw.tween_property(panneau, "position:x",
-		(Donnees.vw - 420.0) * 0.5, 0.5) \
+		(Donnees.vw - larg) * 0.5, 0.5) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+# identifiant du niveau suivant après id : enfant direct de l'arbre ;
+# sinon premier nœud déverrouillé non terminé (prochain_noeud).
+func _niveau_suivant(id: String) -> String:
+	if id == "":
+		return Donnees.prochain_noeud()
+	for cand in Donnees.arbre:
+		var par = cand.get("parent", null)
+		if par != null and String(par) == id:
+			return String(cand.get("id", ""))
+	var prochain := Donnees.prochain_noeud()
+	return "" if prochain == id else prochain
 
 func _lbl(txt: String, taille: int, col: Color) -> Label:
 	var l := Label.new()
@@ -549,6 +621,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_redemarrer()
 		elif event.keycode == KEY_ESCAPE:
 			_retour_menu()
+		elif (event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER \
+				or event.keycode == KEY_N) and _suivant_id != "":
+			_lancer_niveau(_suivant_id)
 
 func _redemarrer() -> void:
 	etat_session = "jeu"

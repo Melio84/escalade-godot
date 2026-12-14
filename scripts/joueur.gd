@@ -15,6 +15,7 @@ signal atterrissage_effectue(position: Vector2, vy: float, vx: float)
 signal haricot_pris(position: Vector2)
 signal joueur_mort(causes: String)
 signal niveau_termine()
+signal noeud_coupe(position: Vector2)
 
 var x := 0.0
 var y := 0.0
@@ -42,6 +43,7 @@ var scarf: Array = []         # traînée de l'écharpe (positions monde)
 var solides: Array = []       # [{r: Rect2, glace: bool}]
 var piques: Array = []        # [{r: Rect2, coupe: String}]
 var coupe: Dictionary = {}    # ids de ronceux coupés
+var interrupteurs: Array = [] # [{pos: Vector2, id: String, actif: bool}] nœuds de vigne (mécanique IX)
 var hauteur_niveau := 1000.0
 var sortie: Rect2 = Rect2()   # zone de sortie (ex-drapeau)
 
@@ -141,7 +143,10 @@ func _creer_animations() -> void:
 	_ajouter_sheet(sf, "land", "joueur_land" + _suffixe + ".png", 1, 8.0, false)
 	_ajouter_sheet(sf, "hurt", "joueur_hurt" + _suffixe + ".png", 1, 8.0, false)
 	# dash : sheet en cours de régénération → animation absente, repli sur « jump »
-	_ajouter_sheet(sf, "dash", "joueur_dash" + _suffixe + ".png", 1, 12.0, true)
+	# (absence attendue et gérée plus bas via has_animation("dash") : pas
+	# d'appel à _ajouter_sheet pour ne pas polluer les logs de warning)
+	if ResourceLoader.exists(CHEMIN_SPRITES + "joueur_dash" + _suffixe + ".png"):
+		_ajouter_sheet(sf, "dash", "joueur_dash" + _suffixe + ".png", 1, 12.0, true)
 
 	_anim = AnimatedSprite2D.new()
 	_anim.name = "SpriteJacques"
@@ -494,6 +499,19 @@ func pas_simulation(dt: float) -> void:
 	if y > hauteur_niveau:
 		joueur_mort.emit("chute")
 		return
+
+	# --- nœuds de vigne dorés (interrupteurs, mécanique IX) : contact →
+	# coupe la ronce porteuse de l'id. Portage fidèle de game.js.
+	# L'état « coupé » survit au respawn et ne se réinitialise qu'au
+	# chargement du niveau (comme niveauEtat.coupes du web).
+	for it in interrupteurs:
+		if it["actif"]:
+			continue
+		var pos_noeud: Vector2 = it["pos"]
+		if _chevauche(hb, Rect2(pos_noeud.x - 12.0, pos_noeud.y - 12.0, 24.0, 24.0)):
+			it["actif"] = true
+			coupe[it["id"]] = true
+			noeud_coupe.emit(pos_noeud)
 
 	# --- haricots (ex-étoiles) ---
 	var centre := Vector2(x + Donnees.pw * 0.5, y + Donnees.ph * 0.5)

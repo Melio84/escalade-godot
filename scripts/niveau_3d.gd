@@ -112,6 +112,7 @@ var _cam3d: Camera3D
 var _joueur3d: Node           # joueur_3d.gd — rig Jacques bloqué-assemblé
 var _haricots3d: Array = []   # [{node: Node3D, donnee: Dictionary, pris_t: float}]
 var _piques3d: Array = []     # [{nodes: Array, coupe: String}]
+var _noeuds3d: Array = []     # [{node: Node3D, donnee: Dictionary, halo: MeshInstance3D}] nœuds de vigne (IX)
 var _parallaxe: Array = []    # [{node, facteur, ecran?, demi?, dy?, verrou?}]
 var _vivant: Array = []       # [{node, base_y, ph, sp, amp}] créatures ombreuses
 var _mm_spores: MultiMesh = null   # spores/lucioles ambiantes (MultiMesh)
@@ -158,18 +159,58 @@ uniform sampler2D albedo_tex : source_color;
 // plateformes ; captures Dents III : décor et piques confondus).
 uniform vec3 teinte_ciel = vec3(0.5);
 uniform float melange_ciel = 0.0;
+// REFONTE DA 2026-12-12 — fondu horizontal des bords du quad : les
+// copies espacées d'une texture montraient une couture verticale dure
+// (les « plaques » cubiques du Vent). Un fondu alpha de part et
+// d'autre transforme la tuile répétée en masses de relief séparées.
+uniform float fondu_bord = 0.0;
+// REFONTE DA 2026-12-13 — fondu de l'arête HAUTE du quad : une ligne
+// sombre d'1-2 px traversait l'écran à la limite supérieure des couches
+// relief (captures Dents III, zoom). Le fondu alpha transforme le bord
+// dur en fondu aérien ; le contenu peint commence ~19 % sous le bord
+// supérieur, donc aucun detail n'est perdu.
+uniform float fondu_haut = 0.0;
+// REFONTE DA 2026-12-12 — flou aérien : les couches lointaines sont
+// échantillonnées à un LOD supérieur → le FIN détail (stries de la
+// falaise peinte du Vent) se résout en masse douce, comme la perspective
+// atmosphérique réelle. Sans lui le détail minifié scintillait et
+// lisait « artefact ».
+uniform float detail_lod = 0.0;
 void fragment() {
 	// UV inset d'1 texel : le wrap d'échantillonnage en bord de quad
 	// tirait la couleur de la LIGNE opposée → fil d'1 px sombre sur les
 	// bords haut/gauche/droit des couches relief (vu sur vent, ascension
 	// décembre 2026 ; lignes alpha=0 → le clamp suffit).
 	vec2 uv = clamp(UV, vec2(0.001), vec2(0.999));
-	vec4 c = texture(albedo_tex, uv);
+	vec4 c = textureLod(albedo_tex, uv, detail_lod);
 	float lum = mix(0.70, 1.10, uv.y);
 	vec3 rgb = c.rgb * lum;
 	rgb = mix(rgb, teinte_ciel, melange_ciel);
 	ALBEDO = rgb;
 	ALPHA = c.a;
+	if (fondu_bord > 0.0) {
+		float fx = min(UV.x, 1.0 - UV.x) / fondu_bord;
+		ALPHA *= clamp(fx, 0.0, 1.0);
+	}
+	if (fondu_haut > 0.0) {
+		ALPHA *= clamp(UV.y / fondu_haut, 0.0, 1.0);
+	}
+}
+"
+
+# Vignette d'ambiance : assombrissement doux des coins, verrouillé
+# écran devant le plan de jeu (z=+5, caméra à +10) — le « cadre
+# cinéma » qui ancre la palette et sépare le premier plan du ciel
+# (pratique des studios : vignettage + grading = signature DA).
+const SHADER_VIGNETTE := "
+shader_type spatial;
+uniform float force = 0.30;
+void fragment() {
+	vec2 d = UV - vec2(0.5);
+	float r = length(d) * 1.35;
+	float a = smoothstep(0.52, 1.05, r) * force;
+	ALBEDO = vec3(0.015, 0.015, 0.045);
+	ALPHA = a;
 }
 "
 
@@ -245,6 +286,7 @@ func _process(_delta: float) -> void:
 	_cam3d.position = Vector3(c.x / PXU, -c.y / PXU, Z_CAM)
 	_maj_joueur(_delta)
 	_maj_haricots(_delta)
+	_maj_noeuds(_delta)
 	_maj_piques()
 	_maj_particules3d()
 	_maj_mort(_delta)
@@ -297,6 +339,7 @@ func _construire_monde() -> void:
 	add_child(_monde)
 	_haricots3d.clear()
 	_piques3d.clear()
+	_noeuds3d.clear()
 	_parallaxe.clear()
 	_vivant.clear()
 	_spore_params.clear()
@@ -333,12 +376,33 @@ func _construire_monde() -> void:
 	_creer_rayons(theme)
 	_creer_brume(theme)
 	_creer_meteo(theme)
+	_creer_vignette()
 	_creer_haricots()
+	_creer_noeuds()
 	_creer_porte(theme)
 	_creer_particules()
 	_creer_feedback_mort()
 	_creer_joueur()
 	_creer_rim_joueur()
+
+# ---- vignette d'ambiance (overlay écran) ----
+
+func _creer_vignette() -> void:
+	var q := QuadMesh.new()
+	q.size = Vector2(96.0, 54.0)
+	var mi := MeshInstance3D.new()
+	mi.name = "Vignette"
+	mi.mesh = q
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = SHADER_VIGNETTE
+	m.set_shader_parameter("force", 0.30)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position.z = 5.0
+	_monde.add_child(mi)
+	_parallaxe.append({"node": mi, "facteur": 0.0, "ecran": true,
+		"demi": 0.0, "dy": 0.0, "verrou": true})
 
 # ---- matériau standard cacheable ----
 
@@ -393,8 +457,12 @@ func _creer_ambiance(theme: Dictionary) -> void:
 	# LOT B — étalonnage : saturation/contraste légèrement relevés (le
 	# filmic lavait les thèmes nocturnes vers le gris sale).
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.08
-	env.adjustment_contrast = 1.05
+	# REFONTE DA 2026-12-12 — étalonnage piloté par le thème
+	# (« saturation » / « contraste » de l'ambiance) : le ciel nuage
+	# (quasi blanc) demandait un grading plus franc pour retrouver sa
+	# gamme chromatique (capture IV « beaucoup trop clair »).
+	env.adjustment_saturation = float(theme.get("saturation", 1.08))
+	env.adjustment_contrast = float(theme.get("contraste", 1.05))
 	# glow (halo des émissifs : pointes de piques, haricots, porte) —
 	# gardé par reflet : les propriétés diffèrent selon les versions.
 	if "glow_enabled" in env:
@@ -566,8 +634,16 @@ func _creer_parallaxe(theme: Dictionary) -> void:
 			# Ciel générique (Qwen thèmes II–IV) : cover exact centré
 			# écran — 16:9 = aucun zoom, aucune bande manquante en bas.
 			k_ciel = maxf(960.0 / W, 540.0 / H)
+		# REFONTE DA 2026-12-12 — teinte du ciel peint par thème
+		# (« ciel_teinte ») : le ciel nuage peint (RGB moyen ≈ 200,214,
+		# 208, quasi blanc) lavait tout le niveau ; le multiplicateur
+		# rétablit un ciel bleu matin sans retoucher l'asset peint.
+		var teinte_ciel := Utl.hc(String(theme.get("ciel_teinte", "#ffffff")))
+		var mat_ciel: Material = null
+		if teinte_ciel != Color.WHITE:
+			mat_ciel = _mat_unshade(_tex_ciel_hd, teinte_ciel)
 		_ajoute_sprite_da("CielHD", _tex_ciel_hd, k_ciel / 10.0, -58.0,
-			0.0, 0.0, true, dy_ciel)
+			0.0, 0.0, true, dy_ciel, mat_ciel)
 		# Couches de relief du thème, du plus lointain au plus proche
 		# (parallaxe 0.12 / 0.26 / 0.46 comme le Fond 2D).
 		# LOT B — teinte atmosphérique : chaque couche se mélange vers
@@ -576,20 +652,35 @@ func _creer_parallaxe(theme: Dictionary) -> void:
 		var cx_min := 48.0
 		var cx_max := maxf(float(_cerveau.largeur) / PXU - 48.0, 48.0)
 		var ciel_arr: Array = theme.get("ciel", ["#0a0d26", "#1b1440", "#3a1d55"])
-		var teinte_atm := Utl.melanger(Utl.hc(ciel_arr[2]),
-			Utl.hc(theme.get("lum", "#ffd9a0")), 0.15)
+		# REFONTE DA 2026-12-12 — perspective atmosphérique : les couches
+		# se mélangent vers le ton MOYEN du ciel (et non l'horizon chaud,
+		# qui teintait les mesas lointaines en saumon crue face au zénith
+		# violet — captures Éveil sans mur procédural).
+		var teinte_atm := Utl.melanger(Utl.hc(ciel_arr[1]),
+			Utl.hc(theme.get("prof", "#160a18")), 0.30)
+		# REFONTE DA 2026-12-12 — teinte atmosphérique par thème
+		# (« atm_teinte ») : les nuages peints doivent se fondre vers une
+		# brume CLAIRE (soleil), pas vers le bleu moyen du ciel — sinon
+		# les couches se laventaient en plaques bleues pâles (Ascension).
+		var s_atm := String(theme.get("atm_teinte", ""))
+		if not s_atm.is_empty():
+			teinte_atm = Utl.hc(s_atm)
+		# « atm_scale » : intensité de la perspective par thème (Vent :
+		# silhouettes plus douces, sans détail qui scintille).
+		var atm_scale := float(theme.get("atm_scale", 1.0))
 		for c in [
 				# [clé, parallaxe, z, hauteur quad / écran] — hauteurs
 				# identiques au Fond 2D (_ajouter_relief vh×0.58/0.72/0.90)
-				["loin", 0.12, -50.0, 0.58, 0.55],
-				["milieu", 0.26, -45.0, 0.72, 0.38],
-				["milieu2", 0.46, -40.0, 0.90, 0.20]]:
+				["loin", 0.12, -50.0, 0.58, 0.62, 2.0],
+				["milieu", 0.26, -45.0, 0.72, 0.40, 1.0],
+				["milieu2", 0.46, -40.0, 0.90, 0.26, 0.4]]:
 			var tex_r := _charger_couche_da(
 				String(img.get(String(c[0]), "")))
 			if tex_r != null:
 				_ajoute_couche_silhouette(String(c[0]), tex_r,
 					float(c[1]), float(c[2]), float(c[3]), cx_min, cx_max,
-					teinte_atm, float(c[4]))
+					teinte_atm, minf(float(c[4]) * atm_scale, 0.85),
+					float(c[5]))
 		# La branche premier plan peinte du Fond 2D n'est PAS reprise en
 		# 2.5D (jugée inesthétique en plein écran) ; le premier plan 2.5D
 		# viendra d'éléments 3D discrets (feuillages), pas d'une image.
@@ -660,7 +751,8 @@ func _ajoute_sprite_da(nom: String, tex: Texture2D, ps: float, z: float,
 # silhouettes peintes paraîtraient plates en 2.5D.
 func _ajoute_couche_silhouette(nom: String, tex: Texture2D, f: float,
 		z: float, h_frac: float, cx_min: float, cx_max: float,
-		teinte: Color = Color.WHITE, melange: float = 0.0) -> void:
+		teinte: Color = Color.WHITE, melange: float = 0.0,
+		lod: float = 0.0) -> void:
 	var h_quad := 54.0 * h_frac
 	var ps := h_quad / float(tex.get_height())
 	var l_tex := float(tex.get_width()) * ps
@@ -674,6 +766,9 @@ func _ajoute_couche_silhouette(nom: String, tex: Texture2D, f: float,
 	# LOT B — perspective atmosphérique par couche (loin → moins visible)
 	mat.set_shader_parameter("teinte_ciel", teinte)
 	mat.set_shader_parameter("melange_ciel", melange)
+	mat.set_shader_parameter("fondu_bord", 0.07)
+	mat.set_shader_parameter("fondu_haut", 0.06)
+	mat.set_shader_parameter("detail_lod", lod)
 	var dy := -29.0 + h_quad * 0.5   # bas de la texture 2 u sous l'écran
 	for i in n:
 		var demi := demi0 + (float(i) - float(n - 1) * 0.5) * l_tex
@@ -690,7 +785,15 @@ func _ajoute_couche_silhouette(nom: String, tex: Texture2D, f: float,
 # paroi la recouvre. Dégradé par sommet (pas de texture) → zéro
 # aliasing en minification.
 func _creer_falaise_3d(theme: Dictionary) -> void:
-	if not bool(theme.get("falaise", false)) or not _fond_hd:
+	# REFONTE DA 2026-12-12 — le mur procédural est ABOLI dès qu'un fond
+	# peint HD existe : sa crête facettée (marches rectangulaires tous les
+	# 43 px) et sa tuile de strates (bandes verticales) recouvraient les
+	# reliefs peints d'un « skyline » bloc et d'artefacts de rayures
+	# (captures Éveil, « formes cubiques en arrière-plan »). Le fond peint
+	# (CielHD + Reliefs_*) devient l'SEULE source du lointain ; la
+	# perspective atmosphérique est portée par _creer_parallaxe (teinte
+	# par couche vers le ciel) au lieu d'un mur qui occulte le décor.
+	if not bool(theme.get("falaise", false)) or _fond_hd:
 		return
 	# grappes brutes (faille > 26 px = grappes séparées, falaise.gd)
 	var rs: Array = []
@@ -1126,14 +1229,14 @@ func _creer_collines(theme: Dictionary) -> void:
 	_colline("CollineLoin", lw, -12.0, 6.0 * amp_mul, 1.7,
 		Utl.melanger(loin, Utl.hc(ciel[2]), 0.4), 0.88, -48.0)
 	_colline("CollinePres", lw, -24.0, 4.5 * amp_mul, 9.3,
-		Utl.assombrir(pres, 0.25), 0.78, -25.0)
+		Utl.assombrir(pres, 0.38), 0.78, -25.0)
 	# PLAN INTERMÉDIAIRE « proche arrière-plan » : une troisième crête
 	# plus sombre et plus proche (z=-14, devant CollinePres) — la
 	# profondeur se lit en trois strates (loin/moyen/proche) au lieu de
 	# deux bandes plates, et le plan intermédiaire reste net sous la
 	# brume de profondeur (à -25/-48 les crêtes se lavaient au même ton).
 	_colline("CollineMid", lw, -19.0, 5.0 * amp_mul, 5.7,
-		Utl.assombrir(pres, 0.42), 0.66, -14.0)
+		Utl.assombrir(pres, 0.55), 0.66, -14.0)
 
 func _vn1d(x: float, g: int) -> float:
 	# bruit de valeur 1D lissé smoothstep
@@ -1158,48 +1261,68 @@ func _h_colline(x: float, amp: float, s: float) -> float:
 
 func _colline(nom: String, lw: float, base_y: float, amp: float,
 		s: float, col: Color, facteur: float, z: float) -> void:
-	# une colonne MultiMesh par pas de 2 u : silhouette en escalier
-	# imperceptible, coût nul, fiable sous gl_compatibility
-	var pas := 2.0
+	# DA 2026-12-13 — crête LISSEE : la bande de triangles échantillonnée
+	# à 0,5 u remplace les piliers MultiMesh de 2 u qui produisaient le
+	# banding vertical (escaliers rectangulaires de crête + teinte aléatoire
+	# par pilier + stop de dégradé trop clair). Le dégradé suit la crête
+	# locale de chaque colonne et la modulation de ton est un fbm lissé.
+	var pas := 0.5
 	var n := int(lw / pas)
-	var box := BoxMesh.new()
-	box.size = Vector3(pas, 1.0, 1.0)
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = box
-	mm.instance_count = n
-	# DÉCOR COLLINES : dégradé vertical par pilier (arête éclairée → base
-	# sombre) + variation de ton par pilier — les colonnes ne sont plus
-	# des silhouettes plates d'une seule couleur. Stops concentres en
-	# haut : la lumière rasant ne frappe que les ~20 premières unités
-	# sous la crête, le reste plonge dans l'ombre de la montagne.
-	var tex_g := Tex3DScript.degrade_vertical(128, [
-		Utl.clairer(col, 0.32),
-		Utl.melanger(col, Utl.clairer(col, 0.32), 0.30),
-		col,
-		Utl.assombrir(col, 0.16),
-		Utl.assombrir(col, 0.38)])
-	var mi := MultiMeshInstance3D.new()
+	var bot := base_y - 80.0
+	var profs: Array = [0.0, 4.0, 13.0, 90.0]  # profondeurs sous la crête
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in n:
+		var xa: float = -lw * 0.5 + float(i) * pas
+		var xb: float = xa + pas
+		var ta := base_y + _h_colline(xa, amp, s)
+		var tb := base_y + _h_colline(xb, amp, s)
+		# modulation de ton lisse (fbm basse fréquence, ±5 %) : casse la
+		# régularité de la paroi sans créer de colonnes
+		var va := 1.0 + (_bruit_1d(xa * 0.09 + s * 5.0, 7) - 0.5) * 0.10
+		var vb := 1.0 + (_bruit_1d(xb * 0.09 + s * 5.0, 7) - 0.5) * 0.10
+		for k in 3:
+			var ya0 := maxf(ta - profs[k], bot)
+			var ya1 := maxf(ta - profs[k + 1], bot)
+			var yb0 := maxf(tb - profs[k], bot)
+			var yb1 := maxf(tb - profs[k + 1], bot)
+			var ca := _col_colline(col, k, va)
+			var cb := _col_colline(col, k, vb)
+			var ca1 := _col_colline(col, k + 1, va)
+			var cb1 := _col_colline(col, k + 1, vb)
+			_st_v3d(st, z, xa, ya0, ca)
+			_st_v3d(st, z, xb, yb0, cb)
+			_st_v3d(st, z, xa, ya1, ca1)
+			_st_v3d(st, z, xb, yb0, cb)
+			_st_v3d(st, z, xb, yb1, cb1)
+			_st_v3d(st, z, xa, ya1, ca1)
+	var mi := MeshInstance3D.new()
 	mi.name = nom
-	mi.multimesh = mm
-	var mat_g := _mat_unshade(tex_g, Color.WHITE)
+	mi.mesh = st.commit()
+	var mat_g := _mat_unshade(null, Color.WHITE)
 	mat_g.vertex_color_use_as_albedo = true
+	mat_g.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = mat_g
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Vector3(0.0, 0.0, z)
 	_monde.add_child(mi)
-	for i in n:
-		var x: float = -lw * 0.5 + (float(i) + 0.5) * pas
-		var h := _h_colline(x, amp, s)
-		var top := base_y + h
-		var bot := base_y - 80.0
-		var tr := Transform3D(Basis(), Vector3(x, (top + bot) * 0.5, 0.0))
-		mm.set_instance_transform(i, tr.scaled_local(Vector3(1.0, top - bot, 1.0)))
-		# variation de ton par pilier : casse la régularité de la bande
-		var v := 0.86 + Utl.hachoir(x * 0.73 + s * 3.1) * 0.24
-		mm.set_instance_color(i, Color(v, v, v, 1.0))
 	_parallaxe.append({"node": mi, "facteur": facteur})
+
+func _st_v3d(st: SurfaceTool, z: float, x: float, y: float,
+		c: Color) -> void:
+	st.set_color(c)
+	st.add_vertex(Vector3(x, y, z))
+
+func _col_colline(col: Color, k: int, v: float) -> Color:
+	# Stops crête → profondeur : arête éclairée → corps → ombre de la
+	# montagne. Concentrés près de la crête : la lumière rasante ne
+	# frappe que les ~13 premières unités, le reste plonge dans l'ombre.
+	var stops: Array = [
+		Utl.clairer(col, 0.14),
+		Utl.melanger(col, Utl.clairer(col, 0.14), 0.45),
+		col,
+		Utl.assombrir(col, 0.34)]
+	return stops[k] * Color(v, v, v, 1.0)
 
 # ---- terrains : chaque solide Rect2 → boîte 3D + liseré supérieur ----
 
@@ -1232,10 +1355,14 @@ func _creer_terrains(theme: Dictionary) -> void:
 	# du maillage (arête blanc solaire → ventre pervenche ombrée). Les
 	# couleurs d'instance MultiMesh n'étant pas rendues en gl_compat, le
 	# volume du nuage passe par ce dégradé + l'émission douce du matériau.
-	var col_n_haut := Utl.melanger(Utl.clairer(col_corps, 0.62),
-		Utl.hc("#f4f8ff"), 0.35)
-	var col_n_bas := Utl.melanger(Utl.hc("#7d92cf"),
-		Utl.assombrir(col_corps, 0.25), 0.30)
+	# REFONTE DA 2026-12-12 — volume des nuages : le dégradé anterior était
+	# presque blanc en tête (dalle lavée sur ciel blanc) ; la tête reste
+	# éclairée au soleil mais tempérée, le ventre passe au pervenche pour
+	# que le cumulus se lise contre le ciel.
+	var col_n_haut := Utl.melanger(Utl.clairer(col_corps, 0.36),
+		Utl.hc("#e8f0ff"), 0.14)
+	var col_n_bas := Utl.melanger(Utl.hc("#5f74b8"),
+		Utl.assombrir(col_corps, 0.45), 0.42)
 	# texture procédurale roche (albedo bruit + normales Sobel) — le
 	# soleil rasant révèle enfin le relief ; UV à densité constante
 	# (1 tuile / 4 u monde) via uv1_scale par matériau
@@ -1293,6 +1420,14 @@ func _creer_terrains(theme: Dictionary) -> void:
 			# pleine (Éveil) : le grain géologique existedait mais n'était pas
 			# LISIBLE. 0,50 = roche éclairée, sans blanchir la tuile.
 			col_corps = Utl.clairer(col_corps, 0.50)
+			# REFONTE DA 2026-12-12 — teinte de roche par thème
+			# (« roche_teinte ») : la tuile (lum ≈ 0,26) multipliée par un
+			# corps sombre laissait le premier plan en dalles quasi noires
+			# (Éveil). Un corps chaud clair donne la roche éclairée par le
+			# soleil rasant au lieu d'un bloc noir plat.
+			var s_rt := String(theme.get("roche_teinte", ""))
+			if not s_rt.is_empty():
+				col_corps = Utl.melanger(col_corps, Utl.hc(s_rt), 0.55)
 		else:
 			tex_roche = Tex3DScript.roche()
 			col_corps = Utl.clairer(col_corps, 0.15)   # compense la teinte du bruit
@@ -1309,9 +1444,22 @@ func _creer_terrains(theme: Dictionary) -> void:
 	mat_bord.emission = col_bord
 	mat_bord.emission_energy_multiplier = 0.08
 	var mat_glace := _mat(Color("#9fd8f0"), 0.15, 0.08)
+	# DA 2026-12-13 — dégradé cuit des blocs de glace (maillage roche) :
+	# tête presque blanche solaire, ventre bleu profond pour que le volume
+	# se lise contre le ciel (miroir du traitement nuage col_n_haut/bas).
+	var col_g_haut := Utl.melanger(Utl.clairer(col_corps, 0.30),
+		Color("#eaf6ff"), 0.35)
+	var col_g_bas := Utl.melanger(Utl.hc("#2a5a80"),
+		Utl.assombrir(col_corps, 0.45), 0.5)
 	# matériau partagé des roches organiques (couleurs par sommet = AO,
 	# UV monde → densité constante, un seul matériau par niveau)
 	var mat_org: StandardMaterial3D = null
+	# DA 2026-12-13 — matériau de glace TEXTURÉ : la glace passait par une
+	# BoxMesh unie sans texture ; un mur de glace de 26×22 u dessinait un
+	# « rectangle pâle aux bords nets » occupant la moitié de l'écran
+	# (capture givre). Le bloc reprend la tuile roche + normales du
+	# terrain, teinté glace, brillant et faiblement émissif.
+	var mat_glace_org: StandardMaterial3D = null
 	if textured:
 		mat_org = mat_corps.duplicate() as StandardMaterial3D
 		if albedo_sol != null:
@@ -1326,6 +1474,11 @@ func _creer_terrains(theme: Dictionary) -> void:
 			mat_org.albedo_texture = tex_roche["albedo"]
 		mat_org.vertex_color_use_as_albedo = true
 		mat_org.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat_glace_org = mat_org.duplicate() as StandardMaterial3D
+		mat_glace_org.roughness = 0.30
+		mat_glace_org.emission_enabled = true
+		mat_glace_org.emission = Color("#9fd8f0")
+		mat_glace_org.emission_energy_multiplier = 0.05
 	# LOT D — matériau dédié aux nuages : albedo blanc piloté par les
 	# couleurs de sommets (dégradé blanc → pervenche), pas de texture, et
 	# légère émission pour que le maillage ne grise pas sous la lumière
@@ -1335,7 +1488,10 @@ func _creer_terrains(theme: Dictionary) -> void:
 	mat_nuage.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat_nuage.emission_enabled = true
 	mat_nuage.emission = Utl.hc("#dfe8ff")
-	mat_nuage.emission_energy_multiplier = 0.10
+	# DA 2026-12-13 : 0,04 → 0,015 — les cumulus du niveau IV lisaient
+	# « légèrement trop lumineux » (retour utilisateur) ; le volume se lit
+	# désormais par le dégradé cuit, plus par l'auto-illumination.
+	mat_nuage.emission_energy_multiplier = 0.015
 	# LOT A — ventre des piliers profonds : 0,55 → 0,72 (cas tuile peinte).
 	# Les piliers descendent hors écran → leur moitié basse dominait le
 	# cadre et virait au noir (« dalles noires » Éveil). Le gradient
@@ -1344,7 +1500,7 @@ func _creer_terrains(theme: Dictionary) -> void:
 	# passait SOUS la couleur du ciel nocturne (captures Dents III :
 	# traînées sombres sous les plateformes). 0,60 = 40 % : la profondeur
 	# se lit sans que la masse pende dans le noir.
-	var col_org_bas := Utl.assombrir(col_corps, 0.42 if albedo_sol == null else 0.60)
+	var col_org_bas := Utl.assombrir(col_corps, 0.42 if albedo_sol == null else 0.66)
 	# passe 1 : segments d'arête (non glace) + profil lissé partagé
 	# entre le maillage roche et la ligne d'arête peinte
 	var liserets: Array = []
@@ -1371,6 +1527,9 @@ func _creer_terrains(theme: Dictionary) -> void:
 		var r: Rect2 = s["r"]
 		var glace := bool(s.get("glace", false))
 		var org := bool(s.get("org", false))
+		# REFONTE DA 2026-12-12 — silhouette d'île flottante pour les
+		# dalles minces (voir _maillage_roche, paramètre ilo).
+		var ilo := r.size.x <= 280.0 and r.size.y <= 100.0
 		if org and cles_massifs.has("%d_%d_%d_%d" % [int(r.position.x * 8.0),
 				int(r.position.y * 8.0), int(r.size.x * 8.0),
 				int(r.size.y * 8.0)]):
@@ -1385,7 +1544,7 @@ func _creer_terrains(theme: Dictionary) -> void:
 			profondeur = 2.2 + 0.6 * sin(xc * 0.21)
 			z = 0.10 * sin(xc * 0.35 + 1.7)
 		var mi := MeshInstance3D.new()
-		var organique := textured and not glace
+		var organique := textured
 		# LOT D — nuage organique : chaque dalle devient un maillage volume
 		# (arête quasi plate = surface de marche AABB, flancs en bulbe,
 		# ventre ondulé vers le haut) au lieu de la boîte blanche qui
@@ -1396,12 +1555,21 @@ func _creer_terrains(theme: Dictionary) -> void:
 			mi.mesh = _maillage_nuage(r, profondeur, col_n_haut, col_n_bas)
 			mi.position = Vector3.ZERO
 			mi.material_override = mat_nuage
+		elif glace and mat_glace_org != null:
+			# DA 2026-12-13 — bloc de glace texturé (voir mat_glace_org) :
+			# silhouette roche organique + tuile monde + normales, au lieu
+			# du BoxMesh uni « rectangle pâle ». Le liseré de marche (plus
+			# bas) marque toujours la surface glissante.
+			mi.mesh = _maillage_roche(r, profondeur, col_g_haut, col_g_bas,
+				per_u, per_v, ilo)
+			mi.position = Vector3(0.0, 0.0, z)
+			mi.material_override = mat_glace_org
 		elif organique:
 			# silhouette rocheuse déterministe (bords jitters vers
 			# l'intérieur uniquement → la surface praticable du Rect2
 			# reste lisible) ; cap avant + jupe latérale, UV monde
 			mi.mesh = _maillage_roche(r, profondeur, col_corps, col_org_bas,
-				per_u, per_v)
+				per_u, per_v, ilo)
 			mi.position = Vector3(0.0, 0.0, z)
 			mi.material_override = mat_org
 		else:
@@ -1494,8 +1662,11 @@ func _det_terrain(racine: Node3D, theme: Dictionary) -> void:
 		period = float(tex_strate.get_width())
 	# teinte par thème : la tuile garde sa matière, le ton suit la palette
 	var col_corps := Utl.hc(theme.get("corps", "#2a1a33"))
-	var tint := Utl.melanger(Utl.clairer(col_corps, 0.55),
-		Utl.clairer(prof, 0.45), 0.5)
+	# REFONTE DA 2026-12-12 — strates en sédiment OMBRÉ : l'ancienne teinte
+	# était plus claire que la roche → lignes de balayage claires
+	# horizontales sur les parois (« barres horizontales », capture Vent).
+	var tint := Utl.melanger(Utl.assombrir(col_corps, 0.30),
+		Utl.assombrir(prof, 0.20), 0.5)
 	for s in _cerveau.solides:
 		var r: Rect2 = s["r"]
 		if bool(s.get("glace", false)):
@@ -1515,7 +1686,7 @@ func _det_terrain(racine: Node3D, theme: Dictionary) -> void:
 			# LOT A3 — alpha atténué (0,14-0,26 → 0,11-0,20) : les
 			# anciennes bandes tendues à bords durs lisaient « barres
 			# horizontales » posées sur la roche.
-			var a1 := 0.11 + Utl.hachoir(g0 + j * 3.1) * 0.09
+			var a1 := 0.08 + Utl.hachoir(g0 + j * 3.1) * 0.07
 			var ya := yy + (Utl.hachoir(g0 + j * 5.9) - 0.5) * 0.3
 			var ybb := ya - 0.35 - Utl.hachoir(j * 7.7 + g0) * 0.45
 			_strate_douce(st, st_tex, x0, x1, ya, ybb, a1, tint, zt,
@@ -1715,8 +1886,8 @@ func _creer_lisere(racine: Node3D, mat: StandardMaterial3D,
 	# bande orange de la capture I brillait encore « néon posé ».
 	var cb: Color = mat.albedo_color
 	var gl := cb.get_luminance()
-	cb = Utl.melanger(cb, Color(gl, gl, gl), 0.55)
-	var c_top := Utl.clairer(cb, 0.30)
+	cb = Utl.melanger(cb, Color(gl, gl, gl), 0.70)
+	var c_top := Utl.clairer(cb, 0.38)
 	var c_mid := Utl.melanger(cb, c_top, 0.40)
 	var c_bas := Utl.assombrir(cb, 0.45)
 	for rr in runs:
@@ -1786,10 +1957,18 @@ func _creer_vegetation(theme: Dictionary) -> void:
 	var style := String(theme.get("style", "roche"))
 	if style == "nuage" or style == "neige":
 		return  # pas de végétation sur nuages et glace
-	var vert_prof := Utl.melanger(Utl.hc(theme.get("prof", "#160a18")),
+	# REFONTE DA 2026-12-12 — teinte de végétation par thème
+	# (« veg_teinte ») : les lames dérivées de prof étaient quasi noires
+	# sur Éveil — des « brindilles » sombres piquaient les arêtes comme
+	# des artefacts. Une teinte chaude les fond dans la palette aurore.
+	var s_vt := String(theme.get("veg_teinte", ""))
+	var base_veg := Utl.hc(theme.get("prof", "#160a18"))
+	if not s_vt.is_empty():
+		base_veg = Utl.hc(s_vt)
+	var vert_prof := Utl.melanger(base_veg,
 		Color(0.10, 0.22, 0.16), 0.55)
 	var vert_lum := Utl.melanger(Utl.assombrir(vert_prof, 0.25),
-		Utl.hc(theme.get("lum", "#ffd9a0")), 0.30)
+		Utl.hc(theme.get("lum", "#ffd9a0")), 0.38)
 	# passe 1 : comptage exact des lames (capacité MultiMesh)
 	var besoin := 0
 	for s in _cerveau.solides:
@@ -1985,7 +2164,8 @@ func _creer_meteo(theme: Dictionary) -> void:
 		Color(col.r, col.g, col.b, 0.8))
 	mat.vertex_color_use_as_albedo = true
 	_mm_meteo = _creer_multimesh(quad, mat, "Meteo3D", nb)
-	# couleurs d'instance fixées une fois (alpha variable par flocon)
+	# DA 2026-12-13 — alpha de base stocké par flocon : le fondu de
+	# proximité (caméra) est recalculé chaque frame dans _maj_meteo.
 	for i in nb:
 		var aa := 0.55 + Utl.hachoir(float(i) * 29.3) * 0.45
 		_mm_meteo.set_instance_color(i,
@@ -1994,7 +2174,12 @@ func _creer_meteo(theme: Dictionary) -> void:
 		_meteo_data.append({
 			"x": -40.0 + Utl.hachoir(float(i) * 3.3) * 80.0,
 			"y": -22.0 + Utl.hachoir(float(i) * 5.9) * 44.0,
-			"z": -12.0 + Utl.hachoir(float(i) * 9.7) * 15.0,
+			# DA 2026-12-13 — boîte z étendue jusqu'à +6 : les flocons très
+			# proches de la caméra (ancien max +3 → blob blanc de ~60 px)
+			# se estompent au lieu d'éclater à l'écran (bokeh neige AAA).
+			"z": -12.0 + Utl.hachoir(float(i) * 9.7) * 18.0,
+			"aa": 0.55 + Utl.hachoir(float(i) * 29.3) * 0.45,
+			"col": col,
 			"v": v * (0.7 + Utl.hachoir(float(i) * 11.3) * 0.6),
 			"phase": Utl.hachoir(float(i) * 17.1) * 6.28,
 			"sc": sc * (0.6 + Utl.hachoir(float(i) * 23.7) * 0.8),
@@ -2029,6 +2214,14 @@ func _maj_meteo(delta: float) -> void:
 			Vector3(float(d["x"]) + sway, float(d["y"]), float(d["z"])))
 		_mm_meteo.set_instance_transform(i,
 			tr.scaled_local(Vector3(sx, sy, 1.0)))
+		# DA 2026-12-13 — fondu de proximité : un flocon à moins de 5 u de
+		# la caméra s'efface (sinon sa tuile halo de 0,5 u≈80 px lisait
+		# « rectangle blanc » au premier plan — capture givre).
+		var dzc := _cam3d.position.z - float(d["z"])
+		var fade := clampf((dzc - 5.0) / 5.0, 0.0, 1.0)
+		var cc: Color = d["col"]
+		cc.a = float(d["aa"]) * fade
+		_mm_meteo.set_instance_color(i, cc)
 
 func _maj_nuages(delta: float) -> void:
 	if _nuages.is_empty():
@@ -2054,7 +2247,8 @@ func _maj_nuages(delta: float) -> void:
 # zigzag, l'éventail reste sain.
 
 func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
-		col_bas: Color, per_u: float = 40.0, per_v: float = 40.0) -> ArrayMesh:
+		col_bas: Color, per_u: float = 40.0, per_v: float = 40.0,
+		ilo: bool = false) -> ArrayMesh:
 	var x0 := r.position.x / PXU
 	var x1 := r.end.x / PXU
 	var yt := -r.position.y / PXU
@@ -2086,6 +2280,21 @@ func _maillage_roche(r: Rect2, profondeur: float, col_haut: Color,
 	# silhouette organique au lieu du gabarit rectangulaire.
 	pts = _chaikin(pts, 2)
 	var cen := Vector2((x0 + x1) * 0.5, (yt + yb) * 0.5)
+	# REFONTE DA 2026-12-12 — îles flottantes : sur les dalles minces
+	# (largeur ≤ 240 px, hauteur ≤ 90 px), le ventre est ramené vers le
+	# centre et vers le haut : la dalle cesse d'être un « rectangle
+	# déchiré » (captures Dents III, plateformes flottantes cubiques)
+	# et devient un rocher flottant. L'arête praticable (points au-dessus
+	# de mi-hauteur) n'est pas touchée.
+	if ilo:
+		var ym := (yt + yb) * 0.5
+		for i in pts.size():
+			var p0: Vector2 = pts[i]
+			if p0.y < ym:
+				var t0 := clampf((ym - p0.y) / maxf(ym - yb, 0.1), 0.0, 1.0)
+				t0 = t0 * t0
+				pts[i] = Vector2(lerp(p0.x, cen.x, t0 * 0.62),
+					lerp(p0.y, yb + lh * 0.42, t0 * 0.55))
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# cap avant — LOT C2 : triangulation oreille (earcut) intégrée.
@@ -2598,6 +2807,87 @@ func _maj_haricots(delta: float) -> void:
 		var pul := 1.0 + sin(tps * 3.0 + float(d["phase"])) * 0.14
 		var halo: MeshInstance3D = h["halo"]
 		halo.scale = Vector3(pul, pul, 1.0)
+
+# ---- nœuds de vigne dorés (interrupteurs, mécanique IX) : orbe émissif
+# + halo, pulsation rapide ; disparition au contact (actif). ----
+
+func _creer_noeuds() -> void:
+	if _cerveau.interrupteurs.is_empty():
+		return
+	var racine := Node3D.new()
+	racine.name = "NoeudsVigne"
+	_monde.add_child(racine)
+	var mat_or := _mat(Color("#ffd75e"), 0.55, 0.9)
+	var mat_vigne := _mat(Color("#6fba58"), 0.35, 0.25)
+	var tex_halo := Tex3DScript.halo(64, 0.9)
+	var mat_halo := _mat_unshade(tex_halo, Color(1.0, 0.84, 0.37, 0.35))
+	for it in _cerveau.interrupteurs:
+		var noeud := Node3D.new()
+		racine.add_child(noeud)
+		var orbe := MeshInstance3D.new()
+		var sph := SphereMesh.new()
+		sph.radius = 0.22
+		sph.height = 0.44
+		sph.radial_segments = 14
+		sph.rings = 10
+		orbe.mesh = sph
+		orbe.material_override = mat_or
+		orbe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		noeud.add_child(orbe)
+		# vrille de vigne : deux billes vertes qui enlacent l'orbe
+		for k in 2:
+			var b := MeshInstance3D.new()
+			var sb := SphereMesh.new()
+			sb.radius = 0.07
+			sb.height = 0.14
+			sb.radial_segments = 8
+			sb.rings = 6
+			b.mesh = sb
+			b.material_override = mat_vigne
+			b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			b.name = "Vrille" + str(k)
+			noeud.add_child(b)
+		var halo := MeshInstance3D.new()
+		halo.mesh = Tex3DScript.quad(2.6, 2.6)
+		halo.material_override = mat_halo
+		halo.position = Vector3(0.0, 0.0, -0.3)
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		noeud.add_child(halo)
+		_noeuds3d.append({"node": noeud, "donnee": it, "halo": halo,
+			"disparait_t": -1.0})
+
+func _maj_noeuds(delta: float) -> void:
+	for n in _noeuds3d:
+		var noeud: Node3D = n["node"]
+		var d: Dictionary = n["donnee"]
+		if d["actif"]:
+			# pop de disparition (miroir du ramassage des haricots)
+			if noeud.visible:
+				if n["disparait_t"] < 0.0:
+					n["disparait_t"] = 0.0
+				n["disparait_t"] += delta
+				var t := clampf(n["disparait_t"] / 0.22, 0.0, 1.0)
+				noeud.scale = Vector3.ONE * (1.0 + t * 1.2)
+				if t >= 1.0:
+					noeud.visible = false
+			continue
+		var pos: Vector2 = d["pos"]
+		noeud.position = _pos3d(pos, Z_JOUEUR)
+		# pulsation rapide (lisible « interactif ») + respiration du halo
+		var pul := 1.0 + sin(tps * 5.0) * 0.16
+		noeud.scale = Vector3(pul, pul, pul)
+		var halo: MeshInstance3D = n["halo"]
+		var pulh := 1.0 + sin(tps * 4.0) * 0.22
+		halo.scale = Vector3(pulh, pulh, 1.0)
+		# vrilles en orbite lente autour de l'orbe
+		var vrilles := [noeud.get_node_or_null("Vrille0"),
+			noeud.get_node_or_null("Vrille1")]
+		for k in 2:
+			var v: Node3D = vrilles[k]
+			if v == null:
+				continue
+			var a := tps * 2.4 + float(k) * PI
+			v.position = Vector3(cos(a) * 0.34, sin(a) * 0.34, 0.0)
 
 # ---- porte de lumière (sortie) ----
 
